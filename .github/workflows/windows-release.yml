@@ -45,7 +45,6 @@ jobs:
             mingw-w64-ucrt-x86_64-libsystre
             mingw-w64-ucrt-x86_64-vulkan-headers
             mingw-w64-ucrt-x86_64-vulkan-loader
-            mingw-w64-ucrt-x86_64-simde
             curl
             unzip
 
@@ -54,7 +53,7 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: Download shader-slang and Symbols Nerd Font
+      - name: Download shader-slang, SIMDe headers, and Symbols Nerd Font
         run: |
           set -euo pipefail
           mkdir -p build/slang fonts
@@ -62,6 +61,10 @@ jobs:
             "https://github.com/shader-slang/slang/releases/download/v2026.23.1/slang-2026.23.1-windows-x86_64.zip"
           unzip -q build/slang/slang.zip -d build/slang/dist
           rm -f build/slang/slang.zip
+          curl -fL "https://github.com/simd-everywhere/simde/archive/refs/tags/v0.8.2.tar.gz" | \
+            tar -xz -C build simde-0.8.2/simde
+          cp -r build/simde-0.8.2/simde /ucrt64/include/
+          rm -rf build/simde-0.8.2
           curl -fL -o fonts/SymbolsNerdFontMono-Regular.ttf \
             "https://github.com/ryanoasis/nerd-fonts/raw/master/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf"
 
