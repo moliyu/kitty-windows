@@ -1,11 +1,12 @@
 #!/usr/bin/env python
 # License: GPL v3 Copyright: 2016, Kovid Goyal <kovid at kovidgoyal.net>
 
-import fcntl
 import os
 import re
 import string
 import sys
+if sys.platform != 'win32':
+    import fcntl
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from functools import lru_cache
@@ -295,7 +296,7 @@ def end_startup_notification_x11(ctx: 'StartupCtx') -> None:
 
 
 def init_startup_notification(window_handle: int | None, startup_id: str | None = None) -> Optional['StartupCtx']:
-    if is_macos or is_wayland():
+    if is_macos or sys.platform == 'win32' or is_wayland():
         return None
     if window_handle is None:
         log_error('Could not perform startup notification as window handle not present')
@@ -724,9 +725,12 @@ def resolved_shell(opts: Options | None = None) -> list[str]:
         if 'HOME' not in os.environ:
             env['HOME'] = os.path.expanduser('~')
         if 'USER' not in os.environ:
-            import pwd
+            if sys.platform == 'win32':
+                env['USER'] = os.environ.get('USERNAME', '')
+            else:
+                import pwd
 
-            env['USER'] = pwd.getpwuid(os.geteuid()).pw_name
+                env['USER'] = pwd.getpwuid(os.geteuid()).pw_name
 
         def expand(x: str) -> str:
             return expandvars(x, env)
@@ -1052,11 +1056,15 @@ def path_from_osc7_url(url: str | bytes) -> str:
     if isinstance(url, bytes):
         url = url.decode('utf-8')
     if url.startswith('kitty-shell-cwd://'):
-        ans = '/' + url.split('/', 3)[-1]
-    if url.startswith('file://'):
+        from urllib.parse import unquote
+
+        ans = unquote('/' + url.split('/', 3)[-1])
+    elif url.startswith('file://'):
         from urllib.parse import unquote, urlparse
 
         ans = unquote(urlparse(url).path)
+    if sys.platform == 'win32' and len(ans) >= 3 and ans[0] == '/' and ans[2] == ':':
+        ans = ans[1:]
     # We cannot allow NUL in ans as it breaks storing the path in session files
     return ans.replace('\0', '')
 

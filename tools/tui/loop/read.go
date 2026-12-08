@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/kovidgoyal/go-parallel"
 	"github.com/kovidgoyal/kitty/tools/tty"
@@ -64,10 +63,58 @@ func read_from_tty(pipe_r *os.File, term *tty.Term, results_channel chan<- []byt
 
 	const bufsize = 2 * utils.DEFAULT_IO_BUFFER_SIZE
 
+	if runtime.GOOS == "windows" {
+		stop := make(chan struct{})
+		go func() {
+			var b [1]byte
+			_, _ = pipe_r.Read(b[:])
+			close(stop)
+		}()
+		buf := make([]byte, bufsize)
+		for keep_going {
+			select {
+			case <-stop:
+				keep_going = false
+				continue
+			case <-quit_channel:
+				keep_going = false
+				continue
+			default:
+			}
+			if len(buf) < 64 {
+				buf = make([]byte, bufsize)
+			}
+			n, err := term.ReadWithTimeout(buf, 50*time.Millisecond)
+			if err != nil {
+				if is_temporary_error(err) {
+					continue
+				}
+				err_channel <- err
+				keep_going = false
+				break
+			}
+			if n == 0 {
+				continue
+			}
+			send := buf[:n]
+			buf = buf[n:]
+			select {
+			case results_channel <- send:
+			case <-quit_channel:
+				leftover_channel <- send
+				keep_going = false
+			case <-stop:
+				leftover_channel <- send
+				keep_going = false
+			}
+		}
+		return
+	}
+
 	wait_for_read_available := func() {
 		for {
 			n, err := selector.WaitForever()
-			if err != nil && err != unix.EINTR {
+			if err != nil && !is_eintr(err) {
 				err_channel <- err
 				keep_going = false
 				return

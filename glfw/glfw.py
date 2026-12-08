@@ -129,6 +129,8 @@ def generate_wrappers(glfw_header: str) -> None:
     void glfwWaylandInjectMouseMotionAbsolute(unsigned int x, unsigned int y, unsigned int x_extent, unsigned int y_extent)
     void glfwWaylandInjectMouseButton(int button, int action)
     void glfwWaylandInjectKey(int key, int action, int mods)
+    void* glfwGetWin32Window(GLFWwindow* window)
+    void* glfwGetWin32Instance(void)
 """.splitlines():
         if line:
             functions.append(Function(line.strip(), check_fail=False))

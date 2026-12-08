@@ -37,7 +37,9 @@ clear_mime_cache_data(PyObject *self UNUSED, PyObject *args UNUSED) {
 #else
 
 #include <fcntl.h>
+#ifndef _WIN32
 #include <fnmatch.h>
+#endif
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -312,8 +314,12 @@ static bool
 cache_changed(const MimeCache *c) {
     struct stat st;
     if (!stat_cache(c, &st)) return c->exists;
+#ifdef _WIN32
+    return !c->exists || st.st_dev != c->dev || st.st_ino != c->ino || st.st_size != c->size || st.st_mtime != c->mtime.tv_sec;
+#else
     return !c->exists || st.st_dev != c->dev || st.st_ino != c->ino || st.st_size != c->size || st.st_mtim.tv_sec != c->mtime.tv_sec ||
            st.st_mtim.tv_nsec != c->mtime.tv_nsec;
+#endif
 }
 
 // Note for security reviews: if a mapped cache file is truncated in place,
@@ -342,7 +348,12 @@ map_cache(MimeCache *c) {
     c->dev = st.st_dev;
     c->ino = st.st_ino;
     c->size = st.st_size;
+#ifdef _WIN32
+    c->mtime.tv_sec = st.st_mtime;
+    c->mtime.tv_nsec = 0;
+#else
     c->mtime = st.st_mtim;
+#endif
     if (st.st_size < HEADER_SIZE) {
         safe_close(fd, __FILE__, __LINE__);
         log_error("The MIME cache file %s is too small, ignoring it", c->path);

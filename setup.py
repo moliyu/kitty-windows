@@ -517,6 +517,19 @@ def get_sanitize_args(cc: List[str], ccver: Tuple[int, int]) -> List[str]:
 def get_binary_arch(path: str) -> BinaryArch:
     with open(path, 'rb') as f:
         sig = f.read(64)
+        if sig.startswith(b'MZ'):  # Windows PE
+            (pe_offset,) = struct.unpack_from('<I', sig, 0x3C)
+            f.seek(pe_offset)
+            pe = f.read(6)
+            if pe[:4] != b'PE\x00\x00':
+                raise SystemExit(f'Invalid PE header in {path}')
+            (machine,) = struct.unpack_from('<H', pe, 4)
+            bits, isa = {
+                0x8664: (64, ISA.AMD64),
+                0x014C: (32, ISA.X86),
+                0xAA64: (64, ISA.ARM64),
+            }.get(machine, (64, ISA.Other))
+            return BinaryArch(bits=bits, isa=isa)
     if sig.startswith(b'\x7fELF'):  # ELF
         bits = {1: 32, 2: 64}[sig[4]]
         endian = {1: '<', 2: '>'}[sig[5]]
@@ -724,7 +737,7 @@ def init_env(
     if control_flow_protection:
         cflags.append(control_flow_protection)
 
-    if native_optimizations and ba.isa in (ISA.AMD64, ISA.X86):
+    if native_optimizations and ba.isa in (ISA.AMD64, ISA.X86) and not is_windows:
         cflags.extend('-march=native -mtune=native'.split())
 
     ans = Env(
@@ -797,9 +810,10 @@ def kitty_env(args: Options) -> Env:
         # warnings about it
         cppflags.append('-DGL_SILENCE_DEPRECATION')
     else:
-        cflags.extend(pkg_config('cairo-fc', '--cflags-only-I'))
+        cairo_pkg = 'cairo' if is_windows else 'cairo-fc'
+        cflags.extend(pkg_config(cairo_pkg, '--cflags-only-I'))
         platform_libs = []
-        platform_libs.extend(pkg_config('cairo-fc', '--libs'))
+        platform_libs.extend(pkg_config(cairo_pkg, '--libs'))
         cflags.extend(pkg_config('libbrotlidec', '--cflags-only-I'))
         platform_libs.extend(pkg_config('libbrotlidec', '--libs'))
     cflags.extend(pkg_config('harfbuzz', '--cflags-only-I'))
@@ -812,6 +826,10 @@ def kitty_env(args: Options) -> Env:
     ans.ldpaths += pylib + platform_libs + libpng + lcms2 + libcrypto_ldflags + xxhash[1]
     if is_macos:
         ans.ldpaths.extend('-framework Cocoa'.split())
+    elif is_windows:
+        ans.cppflags.extend(('-D_WIN32_WINNT=0x0A00', '-DBASE64_STATIC_DEFINE=1'))
+        ans.ldpaths.extend(pkg_config('freetype2', '--libs'))
+        ans.ldpaths.extend(('-ldl', '-lmman', '-lsystre', '-lbcrypt', '-lws2_32', '-ldwrite', '-lole32', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic'))
     elif not is_openbsd:
         ans.ldpaths += ['-lrt']
         if '-ldl' not in ans.ldpaths:
@@ -1045,6 +1063,24 @@ def parallel_run(items: List[Command], verbose: bool = verbose) -> None:
         nonlocal failed
         if not workers:
             return
+        if is_windows:
+            import time
+
+            while True:
+                for pid, (compile_cmd, w) in list(workers.items()):
+                    assert w is not None
+                    rc = w.poll()
+                    if rc is not None:
+                        workers.pop(pid, None)
+                        if compile_cmd is None:
+                            return
+                        if rc != 0:
+                            if failed is None:
+                                failed = compile_cmd
+                        elif compile_cmd.on_success is not None:
+                            compile_cmd.on_success()
+                        return
+                time.sleep(0.01)
         pid, s = os.wait()
         compile_cmd, w = workers.pop(pid, (None, None))
         if compile_cmd is None:
@@ -1137,7 +1173,7 @@ def compile_c_extension(
     build_dsym: bool = False,
 ) -> None:
     prefix = os.path.basename(module)
-    objects = [os.path.join(build_dir, f'{prefix}-{src.replace("/", "-")}.o') for src in sources]
+    objects = [os.path.join(build_dir, f'{prefix}-{src.replace("/", "-").replace(os.sep, "-")}.o') for src in sources]
 
     for original_src, dest in zip(sources, objects):
         src = original_src
@@ -1151,8 +1187,9 @@ def compile_c_extension(
         key = CompileKey(original_src, os.path.basename(dest))
         desc = f'Compiling {emphasis(desc_prefix + src)} ...'
         compilation_database.add_command(desc, cmd, partial(newer, dest, *dependecies_for(src, dest, headers)), key=key, keyfile=src)
-    dest = os.path.join(build_dir, f'{module}.so')
-    real_dest = f'{module}.so'
+    ext = '.pyd' if is_windows else '.so'
+    dest = os.path.join(build_dir, f'{module}{ext}')
+    real_dest = f'{module}{ext}'
     link_targets.append(os.path.abspath(real_dest))
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     desc = f'Linking {emphasis(desc_prefix + module)} ...'
@@ -1164,9 +1201,9 @@ def compile_c_extension(
     cmd = kenv.cc + linker_cflags + kenv.ldflags + objects + kenv.ldpaths + ['-o', dest]
 
     def on_success() -> None:
-        os.rename(dest, real_dest)
+        os.replace(dest, real_dest)
 
-    compilation_database.add_command(desc, cmd, partial(newer, real_dest, *objects), on_success=on_success, key=LinkKey(f'{module}.so'))
+    compilation_database.add_command(desc, cmd, partial(newer, real_dest, *objects), on_success=on_success, key=LinkKey(f'{module}{ext}'))
     if is_macos and build_dsym:
         real_dest = os.path.abspath(real_dest)
         desc = f'Linking dSYM {emphasis(desc_prefix + module)} ...'
@@ -1178,21 +1215,43 @@ def find_c_files() -> Tuple[List[str], List[str]]:
     ans, headers = [], []
     d = 'kitty'
     exclude = (
-        {'fontconfig.c', 'freetype.c', 'desktop.c', 'freetype_render_ui_text.c'} if is_macos else {'core_text.m', 'cocoa_window.m', 'macos_process_info.c'}
+        {'fontconfig.c', 'freetype.c', 'desktop.c', 'freetype_render_ui_text.c'}
+        if is_macos
+        else ({'core_text.m', 'cocoa_window.m', 'macos_process_info.c', 'fontconfig.c'} if is_windows else {'core_text.m', 'cocoa_window.m', 'macos_process_info.c'})
     )
     for x in sorted(os.listdir(d)):
         ext = os.path.splitext(x)[1]
         if ext in ('.c', '.m') and os.path.basename(x) not in exclude:
-            ans.append(os.path.join('kitty', x))
+            ans.append(f'kitty/{x}')
         elif ext == '.h':
-            headers.append(os.path.join('kitty', x))
+            headers.append(f'kitty/{x}')
     headers.extend(gpu_api_headers())
+    if is_windows:
+        ans.extend((
+            'kitty/windows/conpty.c',
+            'kitty/windows/conpty-input.c',
+            'kitty/windows/conpty-output.c',
+            'kitty/windows/conpty-monitor.c',
+            'kitty/windows/conpty-bridge.c',
+            'kitty/windows/dwrite-bridge.c',
+            'kitty/windows/directwrite-fonts.c',
+            'kitty/windows/posix-compat.c',
+        ))
+        headers.extend((
+            'kitty/windows/conpty.h',
+            'kitty/windows/conpty-input.h',
+            'kitty/windows/conpty-output.h',
+            'kitty/windows/conpty-monitor.h',
+            'kitty/windows/conpty-bridge.h',
+            'kitty/windows/dwrite-bridge.h',
+            'kitty/windows/posix-compat.h',
+        ))
     ans.append('kitty/vt-parser-dump.c')
 
     # ringbuf
     ans.append('3rdparty/ringbuf/ringbuf.c')
     # base64
-    ans.extend(glob.glob('3rdparty/base64/lib/arch/*/codec.c'))
+    ans.extend(p.replace('\\', '/') for p in sorted(glob.glob('3rdparty/base64/lib/arch/*/codec.c')))
     ans.append('3rdparty/base64/lib/tables/tables.c')
     ans.append('3rdparty/base64/lib/codec_choose.c')
     ans.append('3rdparty/base64/lib/lib.c')
@@ -1247,6 +1306,11 @@ def glfw_init_env(
         ans.cppflags.append('-DGL_SILENCE_DEPRECATION')
         for f_ in 'Cocoa IOKit CoreFoundation QuartzCore UniformTypeIdentifiers'.split():
             ans.ldpaths.extend(('-framework', f_))
+
+    elif module == 'win32':
+        ans.cppflags.append('-D_WIN32_WINNT=0x0A00')
+        ans.cflags.append('-pthread')
+        ans.ldpaths.extend(('-lgdi32', '-luser32', '-lshell32', '-ldwmapi', '-limm32', '-lshcore', '-ladvapi32', '-lm', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic'))
 
     elif module == 'wayland':
         at_least_version('wayland-protocols', *sinfo['wayland_protocols'])
@@ -1307,6 +1371,18 @@ def gpu_api_headers() -> List[str]:
 @lru_cache(maxsize=2)
 def vulkan_headers_available() -> bool:
     # The Vulkan driver needs only the Vulkan headers to build, libvulkan is loaded at runtime
+    if is_windows:
+        cflags = env.cflags + pkg_config('libxxhash', '--cflags-only-I', fatal=False)
+        src = '\n'.join(
+            (
+                '#define WIN32_LEAN_AND_MEAN',
+                '#define VK_NO_PROTOTYPES',
+                '#define VK_USE_PLATFORM_WIN32_KHR',
+                '#include <vulkan/vulkan.h>',
+                'int main(void) { return VK_API_VERSION_1_3 ? 0 : 1; }',
+            )
+        )
+        return bool(test_compile(env.cc, *cflags, src=src, link_also=False))
     cflags = env.cflags + pkg_config('x11', '--cflags-only-I', fatal=False)
     src = '\n'.join(
         (
@@ -1324,6 +1400,11 @@ def gpu_drivers_to_build() -> List[str]:
     # The GPU drivers built for this platform. OpenGL is built on all
     # platforms, Metal on macOS and Vulkan on other platforms, when its headers
     # are available.
+    if is_windows:
+        if vulkan_headers_available():
+            return ['vulkan']
+        print(error('The Vulkan headers were not found, the Vulkan GPU driver will not be built'), file=sys.stderr)
+        return []
     ans = ['opengl']
     if is_macos:
         ans.insert(0, 'metal')
@@ -1358,10 +1439,16 @@ def gpu_driver_init_env(env: Env, driver: str = 'opengl') -> Env:
                 ans.cflags.extend(pkg_config(dep, '--cflags-only-I'))
             ans.ldpaths.append('-ldl')
     elif driver == 'vulkan':
-        # The X11 headers are needed for the Xlib surface functions. libvulkan
-        # and libX11 are loaded at runtime.
-        ans.cflags.extend(pkg_config('x11', '--cflags-only-I'))
-        ans.ldpaths.append('-ldl')
+        if is_windows:
+            ans.cppflags.append('-D_WIN32_WINNT=0x0A00')
+            ans.cflags.extend(pkg_config('libxxhash', '--cflags-only-I', fatal=False))
+            ans.ldpaths.extend(pkg_config('libxxhash', '--libs-only-L', fatal=False))
+            ans.ldpaths.extend(('-ldl', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic'))
+        else:
+            # The X11 headers are needed for the Xlib surface functions. libvulkan
+            # and libX11 are loaded at runtime.
+            ans.cflags.extend(pkg_config('x11', '--cflags-only-I'))
+            ans.ldpaths.append('-ldl')
     elif driver == 'metal':
         for f_ in ('Metal', 'QuartzCore', 'CoreGraphics', 'Cocoa'):
             ans.ldpaths.extend(('-framework', f_))
@@ -1414,7 +1501,7 @@ def compile_gpu_drivers(compilation_database: CompilationDatabase, build_dsym: b
 
 
 def compile_glfw(compilation_database: CompilationDatabase, build_dsym: bool = False) -> None:
-    modules = 'cocoa' if is_macos else 'x11 wayland'
+    modules = 'cocoa' if is_macos else ('win32' if is_windows else 'x11 wayland')
     for module in modules.split():
         try:
             genv = glfw_init_env(env, pkg_config, pkg_version, at_least_version, test_compile, module)
@@ -1589,6 +1676,11 @@ def build(args: Options, native_optimizations: bool = True, call_init: bool = Tr
         headers,
         build_dsym=args.build_dsym,
     )
+    if is_windows:
+        compile_glfw(args.compilation_database, args.build_dsym)
+        compile_gpu_drivers(args.compilation_database, args.build_dsym)
+        build_launcher(args, launcher_dir='kitty/launcher')
+        return
     compile_glfw(args.compilation_database, args.build_dsym)
     compile_gpu_drivers(args.compilation_database, args.build_dsym)
     compile_kittens(args)
@@ -1874,6 +1966,24 @@ def build_kitty_slangc(args: Options, launcher_dir: str, bundle_type: str) -> st
 
 
 def build_launcher(args: Options, launcher_dir: str = '.', bundle_type: str = 'source') -> str:
+    if is_windows:
+        os.makedirs(launcher_dir, exist_ok=True)
+        os.makedirs(build_dir, exist_ok=True)
+        src = 'kitty/windows/launcher-win32.c'
+        obj = os.path.join(build_dir, 'launcher-win32.o')
+        dest = os.path.join(launcher_dir, 'kitty.exe')
+        cflags = ['-O2', '-Wall', '-Wextra', '-std=c11', '-D_WIN32_WINNT=0x0A00']
+        pylib = get_python_flags(args, cflags, for_main_executable=True)
+        cmd = env.cc + cflags + ['-c', src, '-o', obj]
+        args.compilation_database.add_command(
+            f'Compiling {emphasis(src)} ...', cmd, partial(newer, obj, src), key=CompileKey(src, os.path.basename(obj)), keyfile=src
+        )
+        link_cmd = env.cc + [obj] + pylib + ['-lshell32', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic', '-o', dest]
+        args.compilation_database.add_command(
+            f'Linking {emphasis("kitty.exe")} ...', link_cmd, partial(newer, dest, obj), key=LinkKey('kitty.exe')
+        )
+        args.compilation_database.build_all()
+        return dest
     cflags = ['-Wall']
     if not args.ignore_compiler_warnings:
         cflags.extend(('-pedantic-errors', '-Werror'))
@@ -2856,6 +2966,8 @@ def do_build(args: Options) -> None:
             build(args)
             if is_macos:
                 create_minimal_macos_bundle(args, launcher_dir)
+            elif is_windows:
+                args.compilation_database.build_all()
             else:
                 build_launcher(args, launcher_dir=launcher_dir)
                 build_static_kittens(args, launcher_dir=launcher_dir)

@@ -1,0 +1,127 @@
+name: Windows Build & Release
+
+on:
+  push:
+    branches: [main, master, windows]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master, windows]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64 toolchain and dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-harfbuzz
+            mingw-w64-ucrt-x86_64-fribidi
+            mingw-w64-ucrt-x86_64-cairo
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-lcms2
+            mingw-w64-ucrt-x86_64-xxhash
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-brotli
+            mingw-w64-ucrt-x86_64-dlfcn
+            mingw-w64-ucrt-x86_64-mman-win32
+            mingw-w64-ucrt-x86_64-libsystre
+            mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-vulkan-loader
+            curl
+            unzip
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+
+      - name: Download shader-slang and Symbols Nerd Font
+        run: |
+          set -euo pipefail
+          mkdir -p build/slang fonts
+          curl -fL -o build/slang/slang.zip \
+            "https://github.com/shader-slang/slang/releases/download/v2026.23.1/slang-2026.23.1-windows-x86_64.zip"
+          unzip -q build/slang/slang.zip -d build/slang/dist
+          rm -f build/slang/slang.zip
+          curl -fL -o fonts/SymbolsNerdFontMono-Regular.ttf \
+            "https://github.com/ryanoasis/nerd-fonts/raw/master/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf"
+
+      - name: Build native C extensions and kitty.exe
+        run: |
+          set -euo pipefail
+          PYTHONUTF8=1 python3 setup.py build \
+            --ignore-compiler-warnings \
+            --disable-link-time-optimization \
+            --skip-building-kitten
+
+      - name: Compile built-in SPIR-V 1.6 shaders
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. PYTHONUTF8=1 python3 kitty/shaders/slang.py --targets=spirv-16 build/shaders shaders
+
+      - name: Generate Go bindings and build native Go kitten.exe
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. PYTHONUTF8=1 python3 gen/go_code.py
+          go build -o kitty/launcher/kitten.exe ./tools/cmd
+
+      - name: Run Windows regression tests
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. PYTHONUTF8=1 python3 -X faulthandler -m unittest \
+            kitty_tests.parser \
+            kitty_tests.bidi \
+            kitty_tests.multicell \
+            kitty_tests.screen \
+            kitty_tests.styles \
+            kitty_tests.keys \
+            kitty_tests.crypto \
+            kitty_tests.search_query_parser
+          go test -count=1 ./tools/vt ./tools/wcswidth ./tools/rsync
+
+      - name: Build self-contained portable Windows bundle
+        run: |
+          set -euo pipefail
+          PYTHONUTF8=1 python3 kitty/windows/bundle.py
+
+      - name: Verify standalone portable bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+          Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+          .\dist\kitty-windows\kitty.exe --version
+          .\dist\kitty-windows\kitten.exe --version
+          Compress-Archive -Path .\dist\kitty-windows\* -DestinationPath .\dist\kitty-windows-x86_64.zip -Force
+
+      - name: Upload portable Windows ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kitty-windows-x86_64
+          path: dist/kitty-windows-x86_64.zip
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/kitty-windows-x86_64.zip
+          generate_release_notes: true

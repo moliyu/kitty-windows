@@ -1,3 +1,5 @@
+//go:build !windows
+
 // License: GPLv3 Copyright: 2022, Kovid Goyal, <kovid at kovidgoyal.net>
 
 package tty
@@ -22,6 +24,9 @@ const (
 	TCSADRAIN = 1
 	TCSAFLUSH = 2
 )
+
+type Termios = unix.Termios
+type Winsize = unix.Winsize
 
 type Term struct {
 	os_file *os.File

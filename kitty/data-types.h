@@ -16,9 +16,50 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdbool.h>
+#ifndef _WIN32
 #include <poll.h>
+#endif
 #include <pthread.h>
 #include <locale.h>
+#ifdef _WIN32
+#include <malloc.h>
+#include "windows/posix-compat.h"
+typedef _locale_t locale_t;
+
+static inline int
+kitty_aligned_alloc(void **memptr, size_t alignment, size_t size) {
+    void *p = _aligned_malloc(size ? size : 1, alignment);
+    if (!p) return ENOMEM;
+    *memptr = p;
+    return 0;
+}
+
+static inline void
+kitty_aligned_free(void *ptr) {
+    _aligned_free(ptr);
+}
+
+static inline char *
+strndup(const char *s, size_t n) {
+    size_t len = strnlen(s, n);
+    char *copy = (char *)malloc(len + 1);
+    if (copy) {
+        memcpy(copy, s, len);
+        copy[len] = '\0';
+    }
+    return copy;
+}
+#else
+static inline int
+kitty_aligned_alloc(void **memptr, size_t alignment, size_t size) {
+    return posix_memalign(memptr, alignment, size);
+}
+
+static inline void
+kitty_aligned_free(void *ptr) {
+    free(ptr);
+}
+#endif
 #include "glfw-wrapper.h"
 #include "banned.h"
 #ifdef __APPLE__
@@ -94,14 +135,14 @@ typedef unsigned int index_type;
 typedef uint32_t sprite_index;
 typedef union CellAttrs {
     struct {
-        uint16_t decoration : 3;
-        uint16_t bold : 1;
-        uint16_t italic : 1;
-        uint16_t reverse : 1;
-        uint16_t strike : 1;
-        uint16_t dim : 1;
-        uint16_t blink : 1;
-        uint16_t mark : 2;
+        uint32_t decoration : 3;
+        uint32_t bold : 1;
+        uint32_t italic : 1;
+        uint32_t reverse : 1;
+        uint32_t strike : 1;
+        uint32_t dim : 1;
+        uint32_t blink : 1;
+        uint32_t mark : 2;
         // named so that initializers zero it, see CPUCell
         uint32_t padding : 21;
     };

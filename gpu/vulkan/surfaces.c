@@ -8,11 +8,14 @@
 // Surfaces and swapchains for X11 and Wayland windows
 
 #include "internal.h"
+#ifndef _WIN32
 #include <X11/Xutil.h>
 #include <dlfcn.h>
+#endif
 
 #define AS_SURFACE(handle) ((Surface *)(uintptr_t)(handle))
 
+#ifndef _WIN32
 // libX11 {{{
 // libX11 is already loaded by the X11 backend of glfw, it is used here only
 // to find visuals.
@@ -45,18 +48,31 @@ load_x11(Driver *d) {
     return true;
 }
 // }}}
+#endif
 
 bool
 presentation_supported(Driver *d, VkPhysicalDevice device, uint32_t queue_family) {
+#ifdef _WIN32
+    (void)d;
+    return vkGetPhysicalDeviceWin32PresentationSupportKHR(device, queue_family) == VK_TRUE;
+#else
     if (d->platform == GPU_PLATFORM_WAYLAND) return vkGetPhysicalDeviceWaylandPresentationSupportKHR(device, queue_family, d->native_display);
     if (!load_x11(d)) return false;
     Display *dpy = d->native_display;
     const VisualID visual = x11.visual_id_from_visual(x11.default_visual(dpy, x11.default_screen(dpy)));
     return vkGetPhysicalDeviceXlibPresentationSupportKHR(device, queue_family, dpy, visual);
+#endif
 }
 
 bool
 choose_native_visual(void *driver, const GPUNativeWindow *native, const GPUSurfaceConfig *config, uint64_t *visual_id) {
+#ifdef _WIN32
+    (void)driver;
+    (void)native;
+    (void)config;
+    *visual_id = 0;
+    return true;
+#else
     Driver *d = driver;
     *visual_id = 0;
     if (native->platform != GPU_PLATFORM_X11 || !config->transparent) return true;
@@ -70,6 +86,7 @@ choose_native_visual(void *driver, const GPUNativeWindow *native, const GPUSurfa
         *visual_id = vi.visualid;
     }
     return true;
+#endif
 }
 
 // Swapchains {{{
@@ -330,6 +347,20 @@ surface_create(void *driver, const GPUNativeWindow *native, const GPUSurfaceConf
     s->height = height;
     s->swap_interval = config->swap_interval;
     VkResult r;
+#ifdef _WIN32
+    if (native->platform == GPU_PLATFORM_WIN32) {
+        const VkWin32SurfaceCreateInfoKHR info = {
+            .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+            .hinstance = native->display,
+            .hwnd = native->handle,
+        };
+        r = vkCreateWin32SurfaceKHR(d->instance, &info, NULL, &s->surface);
+    } else {
+        set_error(d, "The Vulkan driver on Windows supports only Win32 windows");
+        free(s);
+        return GPU_NULL_HANDLE;
+    }
+#else
     if (native->platform == GPU_PLATFORM_WAYLAND) {
         const VkWaylandSurfaceCreateInfoKHR info = {
             .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR, .display = native->display, .surface = native->handle};
@@ -343,6 +374,7 @@ surface_create(void *driver, const GPUNativeWindow *native, const GPUSurfaceConf
         free(s);
         return GPU_NULL_HANDLE;
     }
+#endif
     if (r != VK_SUCCESS) {
         set_error(d, "Failed to create a Vulkan surface for the window with error: %s", vk_result_string(r));
         free(s);

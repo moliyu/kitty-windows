@@ -8,6 +8,9 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+#ifndef BASE64_STATIC_DEFINE
+#define BASE64_STATIC_DEFINE 1
+#endif
 #include "../3rdparty/base64/include/libbase64.h"
 
 typedef struct base64_state base64_state;

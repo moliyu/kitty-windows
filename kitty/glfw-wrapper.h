@@ -2589,4 +2589,12 @@ typedef void (*glfwWaylandInjectKey_func)(int, int, int);
 GFW_EXTERN glfwWaylandInjectKey_func glfwWaylandInjectKey_impl;
 #define glfwWaylandInjectKey glfwWaylandInjectKey_impl
 
+typedef void* (*glfwGetWin32Window_func)(GLFWwindow*);
+GFW_EXTERN glfwGetWin32Window_func glfwGetWin32Window_impl;
+#define glfwGetWin32Window glfwGetWin32Window_impl
+
+typedef void* (*glfwGetWin32Instance_func)(void);
+GFW_EXTERN glfwGetWin32Instance_func glfwGetWin32Instance_impl;
+#define glfwGetWin32Instance glfwGetWin32Instance_impl
+
 const char* load_glfw(const char* path);

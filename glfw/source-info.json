@@ -130,5 +130,19 @@
       "linux_notify.c",
       "linux_session_monitor.c"
     ]
+  },
+  "win32": {
+    "headers": [
+      "win32_platform.h",
+      "posix_thread.h",
+      "null_joystick.h"
+    ],
+    "sources": [
+      "win32_init.c",
+      "win32_monitor.c",
+      "win32_window.c",
+      "posix_thread.c",
+      "null_joystick.c"
+    ]
   }
 }

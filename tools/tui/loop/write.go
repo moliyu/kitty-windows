@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/kovidgoyal/go-parallel"
 	"github.com/kovidgoyal/kitty/tools/tty"
@@ -200,9 +199,12 @@ func write_to_tty(
 	selector.RegisterWrite(tty_fd)
 
 	wait_for_write_available := func() {
+		if runtime.GOOS == "windows" {
+			return
+		}
 		for {
 			n, err := selector.WaitForever()
-			if err != nil && err != unix.EINTR {
+			if err != nil && !is_eintr(err) {
 				err_channel <- err
 				keep_going = false
 				return

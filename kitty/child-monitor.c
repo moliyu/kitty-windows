@@ -12,13 +12,17 @@
 #include "threading.h"
 #include "screen.h"
 #include "monotonic.h"
+#ifndef _WIN32
 #include <termios.h>
-#include <unistd.h>
-#include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#else
+#include "windows/conpty-bridge.h"
+#endif
+#include <unistd.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <limits.h>
@@ -27,7 +31,7 @@
 #endif
 extern PyTypeObject Screen_Type;
 
-#if defined(__APPLE__) || defined(__OpenBSD__)
+#if defined(__APPLE__) || defined(__OpenBSD__) || defined(_WIN32)
 #define NO_SIGQUEUE 1
 #endif
 
@@ -74,6 +78,14 @@ typedef struct {
 } ChildMonitor;
 
 
+#ifdef _WIN32
+typedef struct ConPTYChild {
+    ConPTYBridge *bridge;
+    ChildMonitor *owner;
+    unsigned long id;
+} ConPTYChild;
+#endif
+
 typedef struct {
     Screen *screen;
     bool needs_removal, child_died, close_requested;
@@ -81,6 +93,9 @@ typedef struct {
     unsigned long id;
     pid_t pid;
     int exit_status;
+#ifdef _WIN32
+    ConPTYChild *conpty;
+#endif
 } Child;
 
 static const Child EMPTY_CHILD = {0};
@@ -97,7 +112,9 @@ static Child add_queue[MAX_CHILDREN] = {{0}}, remove_queue[MAX_CHILDREN] = {{0}}
 // the parse the main loop was woken for will consume it.
 static atomic_bool input_wakeup_pending = false;
 static size_t add_queue_count = 0, remove_queue_count = 0;
+#ifndef _WIN32
 static struct pollfd children_fds[MAX_CHILDREN + EXTRA_FDS] = {{0}};
+#endif
 static pthread_mutex_t children_lock, talk_lock;
 static bool kill_signal_received = false, reload_config_signal_received = false;
 static ChildMonitor *the_monitor = NULL;
@@ -314,6 +331,12 @@ is_render_deferred_by_frame_pacing(OSWindow *w, monotonic_t now) {
 }
 // }}}
 
+#ifdef _WIN32
+#define KITTY_HANDLED_SIGNALS 0
+
+static void
+mask_variadic_signals(int sentinel UNUSED, ...) {}
+#else
 #define KITTY_HANDLED_SIGNALS SIGINT, SIGHUP, SIGTERM, SIGCHLD, SIGUSR1, SIGUSR2, 0
 
 static void
@@ -341,6 +364,7 @@ mask_variadic_signals(int sentinel, ...) {
     va_end(valist);
 #endif
 }
+#endif
 
 static PyObject *
 mask_kitty_signals_process_wide(PyObject *self UNUSED, PyObject *a UNUSED) {
@@ -376,8 +400,13 @@ new_childmonitor_object(PyTypeObject *type, PyObject *args, PyObject UNUSED *kwd
     // over UNIX sockets. In particular, the single instance socket is an
     // abstract UNIX socket on Linux, which any process on the system can
     // connect to.
+#ifdef _WIN32
+    self->verify_talk_peer_uid = false;
+    self->verify_listen_peer_uid = false;
+#else
     self->verify_talk_peer_uid = talk_fd > -1 && peer_credentials_are_available(talk_fd);
     self->verify_listen_peer_uid = listen_fd > -1 && peer_credentials_are_available(listen_fd);
+#endif
     self->benchmark_wakeup_fd = -1;
     if (self == NULL) return PyErr_NoMemory();
     self->death_notify = death_notify;
@@ -388,11 +417,13 @@ new_childmonitor_object(PyTypeObject *type, PyObject *args, PyObject UNUSED *kwd
         self->parse_func = parse_worker_dump;
     } else self->parse_func = parse_worker;
     self->count = 0;
+#ifndef _WIN32
     children_fds[0].fd = self->io_loop_data.wakeup_read_fd;
     children_fds[1].fd = self->io_loop_data.signal_read_fd;
     children_fds[0].events = POLLIN;
     children_fds[1].events = POLLIN;
     children_fds[2].events = POLLIN;
+#endif
     the_monitor = self;
 
     return (PyObject *)self;
@@ -413,10 +444,26 @@ dealloc(ChildMonitor *self) {
     Py_CLEAR(self->death_notify);
     while (remove_queue_count) {
         remove_queue_count--;
+#ifdef _WIN32
+        if (remove_queue[remove_queue_count].conpty) {
+            conpty_bridge_request_close(remove_queue[remove_queue_count].conpty->bridge);
+            conpty_bridge_destroy(remove_queue[remove_queue_count].conpty->bridge);
+            free(remove_queue[remove_queue_count].conpty);
+            remove_queue[remove_queue_count].conpty = NULL;
+        }
+#endif
         FREE_CHILD(remove_queue[remove_queue_count]);
     }
     while (add_queue_count) {
         add_queue_count--;
+#ifdef _WIN32
+        if (add_queue[add_queue_count].conpty) {
+            conpty_bridge_request_close(add_queue[add_queue_count].conpty->bridge);
+            conpty_bridge_destroy(add_queue[add_queue_count].conpty->bridge);
+            free(add_queue[add_queue_count].conpty);
+            add_queue[add_queue_count].conpty = NULL;
+        }
+#endif
         FREE_CHILD(add_queue[add_queue_count]);
     }
     free_loop_data(&self->io_loop_data);
@@ -847,6 +894,13 @@ parse_input(ChildMonitor *self) {
             remove_notify[remove_count].close_requested ? Py_True : Py_False);
         if (t == NULL) PyErr_Print();
         else Py_DECREF(t);
+#ifdef _WIN32
+        if (remove_notify[remove_count].conpty) {
+            conpty_bridge_destroy(remove_notify[remove_count].conpty->bridge);
+            free(remove_notify[remove_count].conpty);
+            remove_notify[remove_count].conpty = NULL;
+        }
+#endif
         FREE_CHILD(remove_notify[remove_count]);
     }
 
@@ -895,6 +949,38 @@ mark_for_close(ChildMonitor *self, PyObject *args) {
     Py_RETURN_FALSE;
 }
 
+#ifdef _WIN32
+static PyObject *
+resize_pty(ChildMonitor *self, PyObject *args) {
+#define resize_pty_doc "Resize the pty associated with the specified child"
+    unsigned long window_id;
+    unsigned short ws_row, ws_col, ws_xpixel, ws_ypixel;
+    if (!PyArg_ParseTuple(args, "kHHHH", &window_id, &ws_row, &ws_col, &ws_xpixel, &ws_ypixel)) return NULL;
+    ConPTYChild *target = NULL;
+    children_mutex(lock);
+    for (size_t i = 0; i < self->count; i++) {
+        if (children[i].id == window_id) {
+            target = children[i].conpty;
+            break;
+        }
+    }
+    if (!target) {
+        for (size_t i = 0; i < add_queue_count; i++) {
+            if (add_queue[i].id == window_id) {
+                target = add_queue[i].conpty;
+                break;
+            }
+        }
+    }
+    if (target && target->bridge) {
+        if (!conpty_bridge_resize(target->bridge, ws_row, ws_col)) {
+            log_error("Failed to resize ConPTY for child %lu", window_id);
+        }
+    }
+    children_mutex(unlock);
+    Py_RETURN_NONE;
+}
+#else
 static bool
 pty_resize(int fd, struct winsize *dim) {
     while (true) {
@@ -936,6 +1022,7 @@ resize_pty(ChildMonitor *self, PyObject *args) {
     if (PyErr_Occurred()) return NULL;
     Py_RETURN_NONE;
 }
+#endif
 
 bool
 set_iutf8(int UNUSED fd, bool UNUSED on) {
@@ -959,7 +1046,11 @@ pyset_iutf8(ChildMonitor *self, PyObject *args) {
     for (size_t i = 0; i < self->count; i++) {
         if (children[i].id == window_id) {
             found = Py_True;
+#ifndef _WIN32
             if (!set_iutf8(children_fds[EXTRA_FDS + i].fd, on & 1)) PyErr_SetFromErrno(PyExc_OSError);
+#else
+            (void)on;
+#endif
             break;
         }
     }
@@ -1526,7 +1617,10 @@ static PyObject *
 sig_queue(PyObject *self UNUSED, PyObject *args) {
     int pid, signal, value;
     if (!PyArg_ParseTuple(args, "iii", &pid, &signal, &value)) return NULL;
-#ifdef NO_SIGQUEUE
+#ifdef _WIN32
+    PyErr_SetString(PyExc_NotImplementedError, "sig_queue is not supported on Windows");
+    return NULL;
+#elif defined(NO_SIGQUEUE)
     if (kill(pid, signal) != 0) {
         PyErr_SetFromErrno(PyExc_OSError);
         return NULL;
@@ -1585,6 +1679,7 @@ static void *
 thread_write(void *x) {
     ThreadWriteData *data = (ThreadWriteData *)x;
     set_thread_name("KittyWriteStdin");
+#ifndef _WIN32
     int flags = fcntl(data->fd, F_GETFL, 0);
     if (flags == -1) {
         free_twd(data);
@@ -1592,6 +1687,7 @@ thread_write(void *x) {
     }
     flags &= ~O_NONBLOCK;
     fcntl(data->fd, F_SETFL, flags);
+#endif
     size_t pos = 0;
     while (pos < data->sz) {
         errno = 0;
@@ -1999,7 +2095,173 @@ main_loop(ChildMonitor *self, PyObject *a UNUSED) {
 // }}}
 
 // I/O thread functions {{{
+#ifdef _WIN32
+static void
+win32_conpty_input_ready(void *data, size_t nbytes UNUSED) {
+    ConPTYChild *c = (ConPTYChild *)data;
+    if (!c) return;
+    if (!atomic_exchange(&input_wakeup_pending, true)) {
+        wakeup_main_loop();
+    }
+}
 
+static void
+win32_conpty_finished(void *data, bool exited, int exit_code, bool close_requested UNUSED) {
+    ConPTYChild *c = (ConPTYChild *)data;
+    if (!c || !c->owner) return;
+    ChildMonitor *self = c->owner;
+    children_mutex(lock);
+    for (size_t i = 0; i < self->count; i++) {
+        if (children[i].id == c->id) {
+            children[i].child_died = exited;
+            children[i].exit_status = exit_code;
+            children[i].needs_removal = true;
+            break;
+        }
+    }
+    for (size_t i = 0; i < add_queue_count; i++) {
+        if (add_queue[i].id == c->id) {
+            add_queue[i].child_died = exited;
+            add_queue[i].exit_status = exit_code;
+            add_queue[i].needs_removal = true;
+            break;
+        }
+    }
+    children_mutex(unlock);
+    wakeup_io_loop(self, false);
+    wakeup_main_loop();
+}
+
+static PyObject *
+spawn_conpty_child(ChildMonitor *self, PyObject *args) {
+#define spawn_conpty_child_doc "spawn_conpty_child(id, command, cwd, rows, cols, screen, env_block=None) -> pid"
+    unsigned long id;
+    const char *command, *cwd = NULL;
+    unsigned short rows = 24, cols = 80;
+    PyObject *screen_obj;
+    const char *env_block = NULL;
+    Py_ssize_t env_block_len = 0;
+    if (!PyArg_ParseTuple(args, "ks|zHHOz#", &id, &command, &cwd, &rows, &cols, &screen_obj, &env_block, &env_block_len)) return NULL;
+    if (!PyObject_TypeCheck(screen_obj, &Screen_Type)) {
+        PyErr_SetString(PyExc_TypeError, "screen must be a Screen instance");
+        return NULL;
+    }
+    Screen *screen = (Screen *)screen_obj;
+
+    ConPTYChild *c = calloc(1, sizeof(ConPTYChild));
+    if (!c) return PyErr_NoMemory();
+    c->owner = self;
+    c->id = id;
+
+    children_mutex(lock);
+    if (self->count + add_queue_count >= MAX_CHILDREN) {
+        children_mutex(unlock);
+        free(c);
+        PyErr_SetString(PyExc_ValueError, "Too many children");
+        return NULL;
+    }
+    uint32_t pid = 0;
+    char errbuf[256] = {0};
+    c->bridge = conpty_bridge_spawn(
+        command, cwd, env_block, env_block_len > 0 ? (size_t)env_block_len : 0,
+        rows, cols, screen->vt_parser,
+        win32_conpty_input_ready, win32_conpty_finished, c,
+        &pid, errbuf, sizeof(errbuf));
+    if (!c->bridge) {
+        children_mutex(unlock);
+        free(c);
+        PyErr_SetString(PyExc_OSError, errbuf[0] ? errbuf : "conpty_bridge_spawn failed");
+        return NULL;
+    }
+    add_queue[add_queue_count] = EMPTY_CHILD;
+    add_queue[add_queue_count].id = id;
+    add_queue[add_queue_count].pid = (pid_t)pid;
+    add_queue[add_queue_count].fd = -1;
+    add_queue[add_queue_count].screen = screen;
+    add_queue[add_queue_count].conpty = c;
+    Py_INCREF(screen);
+    add_queue_count++;
+    children_mutex(unlock);
+
+    wakeup_io_loop(self, false);
+    return PyLong_FromUnsignedLong((unsigned long)pid);
+}
+
+static void
+add_children(ChildMonitor *self) {
+    for (; add_queue_count > 0 && self->count < MAX_CHILDREN;) {
+        add_queue_count--;
+        children[self->count] = add_queue[add_queue_count];
+        add_queue[add_queue_count] = EMPTY_CHILD;
+        self->count++;
+    }
+}
+
+static size_t
+remove_children(ChildMonitor *self) {
+    size_t unrequested = 0;
+    if (self->count > 0) {
+        size_t count = 0;
+        for (ssize_t i = self->count - 1; i >= 0; i--) {
+            if (children[i].needs_removal) {
+                count++;
+                if (!children[i].close_requested) unrequested++;
+                if (children[i].conpty && children[i].close_requested) {
+                    conpty_bridge_request_close(children[i].conpty->bridge);
+                }
+                remove_queue[remove_queue_count] = children[i];
+                remove_queue_count++;
+                children[i] = EMPTY_CHILD;
+                size_t num_to_right = self->count - 1 - i;
+                if (num_to_right > 0) {
+                    memmove(children + i, children + i + 1, num_to_right * sizeof(Child));
+                }
+            }
+        }
+        self->count -= count;
+    }
+    return unrequested;
+}
+
+static void
+flush_win32_children_writes(ChildMonitor *self) {
+    for (size_t i = 0; i < self->count; i++) {
+        ConPTYChild *c = children[i].conpty;
+        Screen *screen = children[i].screen;
+        if (!c || !c->bridge || !screen) continue;
+        conpty_bridge_space_available(c->bridge);
+        screen_mutex(lock, write);
+        if (screen->write_buf_used > 0) {
+            if (conpty_bridge_write(c->bridge, screen->write_buf, screen->write_buf_used)) {
+                screen->write_buf_used = 0;
+            }
+        }
+        screen_mutex(unlock, write);
+    }
+}
+
+static void *
+io_loop(void *data) {
+    ChildMonitor *self = (ChildMonitor *)data;
+    set_thread_name("KittyChildMon");
+    while (LIKELY(!self->shutting_down)) {
+        children_mutex(lock);
+        if (UNLIKELY(add_queue_count)) add_children(self);
+        flush_win32_children_writes(self);
+        if (UNLIKELY(remove_children(self))) wakeup_main_loop();
+        children_mutex(unlock);
+        wait_for_wakeup(&self->io_loop_data);
+    }
+    children_mutex(lock);
+    for (size_t i = 0; i < self->count; i++) {
+        children[i].close_requested = true;
+        children[i].needs_removal = true;
+    }
+    remove_children(self);
+    children_mutex(unlock);
+    return 0;
+}
+#else
 static void
 add_children(ChildMonitor *self) {
     for (; add_queue_count > 0 && self->count < MAX_CHILDREN;) {
@@ -2081,37 +2343,41 @@ remove_children(ChildMonitor *self) {
 #define pty_has_more_data(total, len) (false)
 #endif
 
+typedef struct {
+    int fd;
+    bool wait_for_first_read;
+} ChildRead;
+
+static PtyReadStatus
+read_child_fd(void *source, uint8_t *buf, size_t capacity, size_t *size) {
+    const ChildRead *child = source;
+    ssize_t len;
+    while ((len = read(child->fd, buf, capacity)) < 0) {
+        if (errno == EINTR) continue;
+        // poll() reported data; preserve the retry before the first read.
+        if (errno == EAGAIN) {
+            if (child->wait_for_first_read) continue;
+            return PTY_READ_IDLE;
+        }
+        if (errno != EIO) perror("Call to read() from child fd failed");
+        return PTY_READ_ERROR;
+    }
+    *size = (size_t)len;
+    return len ? PTY_READ_DATA : PTY_READ_EOF;
+}
+
 static bool
 read_bytes(int fd, Screen *screen, size_t *bytes_read) {
-    size_t total = 0;
-    bool child_alive = true, read_more = true;
-
-    while (read_more) {
-        size_t available_buffer_space;
-        uint8_t *buf = vt_parser_create_write_buffer(screen->vt_parser, &available_buffer_space);
-        if (!available_buffer_space) break;
-        ssize_t len;
-        while ((len = read(fd, buf, available_buffer_space)) < 0) {
-            if (errno == EINTR) continue;
-            // poll() told us data was ready, so wait for it, but only before anything has been read
-            if (errno == EAGAIN && !total) continue;
-            if (errno != EAGAIN && errno != EIO) perror("Call to read() from child fd failed");
-            if (errno != EAGAIN) child_alive = false;
-            break;
-        }
-        if (len > 0) {
-            total += len;
-            // a short read means the child has no more data queued for us
-            read_more = pty_has_more_data(total, len);
-        } else {
-            if (len == 0) child_alive = false; // EOF
-            len = 0;                           // the write buffer must be committed even when nothing was read
-            read_more = false;
-        }
-        vt_parser_commit_write(screen->vt_parser, len);
-    }
+    ChildRead child = {.fd = fd, .wait_for_first_read = true};
+    size_t total = 0, len;
+    PtyReadStatus status;
+    do {
+        status = read_pty_into_parser(screen->vt_parser, read_child_fd, &child, &len);
+        total += len;
+        child.wait_for_first_read = false;
+    } while (status == PTY_READ_DATA && pty_has_more_data(total, len));
     *bytes_read += total;
-    return child_alive;
+    return status != PTY_READ_EOF && status != PTY_READ_ERROR;
 }
 
 
@@ -2421,6 +2687,7 @@ io_loop(void *data) {
     cleanup_poll_children_fds();
     return 0;
 }
+#endif
 // }}}
 
 // {{{ Talk thread functions
@@ -2460,6 +2727,34 @@ start_talk_thread(ChildMonitor *self) {
     return ret;
 }
 
+#ifdef _WIN32
+static bool
+add_peer_to_injection_queue(int peer_fd UNUSED, int pipe_fd UNUSED) {
+    return false;
+}
+
+static PyObject *
+fail_next_accepts(PyObject *s UNUSED, PyObject *a UNUSED) {
+#define fail_next_accepts_doc "fail_next_accepts(n) -> make the next n talk thread accepts fail for testing"
+    return PyLong_FromLong(0);
+}
+
+static void
+wakeup_talk_loop(bool in_signal_handler) {
+    if (talk_thread_started) wakeup_loop(&talk_data.loop_data, in_signal_handler, "talk_loop");
+}
+
+static void *
+talk_loop(void *data) {
+    ChildMonitor *self = (ChildMonitor *)data;
+    set_thread_name("KittyTalk");
+    while (LIKELY(!self->shutting_down)) {
+        wait_for_wakeup(&talk_data.loop_data);
+    }
+    free_loop_data(&talk_data.loop_data);
+    return 0;
+}
+#else
 typedef struct pollfd PollFD;
 #define PEER_LIMIT 256
 #define nuke_socket(s)                     \
@@ -2823,6 +3118,7 @@ end:
     talk_mutex(unlock);
     return 0;
 }
+#endif
 
 static void
 send_response_to_peer(id_type peer_id, const char *msg, size_t msg_sz, bool is_async_response) {
@@ -2862,6 +3158,9 @@ static PyMethodDef methods[] = {
         METHOD(wakeup, METH_NOARGS) METHOD(shutdown_monitor, METH_NOARGS) METHOD(main_loop, METH_NOARGS) METHOD(mark_for_close, METH_VARARGS)
             METHOD(resize_pty, METH_VARARGS) METHODB(handled_signals, METH_NOARGS),
     METHOD(set_wakeup_fd, METH_VARARGS) METHOD(parse_input_once, METH_NOARGS){"set_iutf8_winid", (PyCFunction)pyset_iutf8, METH_VARARGS, ""},
+#ifdef _WIN32
+    METHOD(spawn_conpty_child, METH_VARARGS)
+#endif
     {NULL} /* Sentinel */
 };
 

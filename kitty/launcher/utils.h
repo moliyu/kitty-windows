@@ -9,7 +9,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#ifndef _WIN32
 #include <pwd.h>
+#endif
 #include <unistd.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,10 +28,14 @@ static void
 ensure_home_path(void) {
     if (home) return;
     home = getenv("HOME");
+#ifdef _WIN32
+    if (!home || !home[0]) home = getenv("USERPROFILE");
+#else
     if (!home || !home[0]) {
         struct passwd *pw = getpwuid(geteuid());
         if (pw) home = pw->pw_dir;
     }
+#endif
     if (!home || !home[0]) {
         fprintf(stderr, "Fatal error: Cannot determine home directory\n");
         exit(1);
@@ -47,9 +53,14 @@ ensure_home_path(void) {
 
 static const char *
 home_path_for(const char *username) {
+#ifdef _WIN32
+    (void)username;
+    return NULL;
+#else
     struct passwd *pw = getpwnam(username);
     if (pw) return pw->pw_dir;
     return NULL;
+#endif
 }
 
 static void
@@ -176,7 +187,12 @@ makedirs_cleaned(char *path, int mode, struct stat *buffer) {
         if (!parent_created) return false;
     }
     // Now parent exists
+#ifdef _WIN32
+    (void)mode;
+    return mkdir(path) == 0;
+#else
     return mkdir(path, mode) == 0;
+#endif
 }
 
 static bool

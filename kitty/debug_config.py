@@ -5,7 +5,9 @@ import os
 import re
 import socket
 import sys
-import termios
+import sys
+if sys.platform != 'win32':
+    import termios
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress

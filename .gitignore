@@ -1,4 +1,5 @@
 *.so
+*.pyd
 *.pyc
 *.pyo
 *.bin
@@ -12,6 +13,7 @@
 /dependencies
 /tags
 /build/
+/dist/
 /fonts/
 /shaders/
 /linux-package/

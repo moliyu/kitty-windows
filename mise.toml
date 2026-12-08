@@ -1,0 +1,34 @@
+[env]
+PYTHONPATH = "."
+PYTHONUTF8 = "1"
+
+[tasks.run]
+description = "Launch native kitty.exe on Windows 11 (Win32 + Vulkan + ConPTY, cmd.exe)"
+run = '.\kitty\launcher\kitty.exe --config=NONE -o shell=cmd.exe'
+
+[tasks.run-pwsh]
+description = "Launch native kitty.exe on Windows 11 with PowerShell (pwsh.exe)"
+run = '.\kitty\launcher\kitty.exe --config=NONE -o shell=pwsh.exe'
+
+[tasks.build]
+description = "Build kitty native extensions and kitty.exe"
+run = "python3 setup.py build --ignore-compiler-warnings --disable-link-time-optimization --skip-building-kitten"
+
+[tasks.build-kitten]
+description = "Build native Windows kitten.exe (Go)"
+run = "go build -o kitty/launcher/kitten.exe ./tools/cmd"
+
+[tasks.shaders]
+description = "Compile built-in .slang shaders to spirv-16"
+run = "python3 kitty/shaders/slang.py --targets=spirv-16 build/shaders shaders"
+
+[tasks.test]
+description = "Run Windows core unit tests (Python + Go)"
+run = [
+  "python3 -X faulthandler -m unittest kitty_tests.parser kitty_tests.bidi kitty_tests.multicell kitty_tests.screen kitty_tests.styles kitty_tests.keys kitty_tests.crypto kitty_tests.search_query_parser",
+  "go test -count=1 ./tools/vt ./tools/wcswidth",
+]
+
+[tasks.bundle]
+description = "Build self-contained portable Windows bundle in dist/kitty-windows/"
+run = "python3 kitty/windows/bundle.py"

@@ -5,7 +5,6 @@ package benchmark
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -19,8 +18,6 @@ import (
 	"github.com/kovidgoyal/kitty/tools/tui/loop"
 	"github.com/kovidgoyal/kitty/tools/utils"
 	"github.com/kovidgoyal/kitty/tools/wcswidth"
-
-	"golang.org/x/sys/unix"
 )
 
 var _ = fmt.Print
@@ -122,7 +119,7 @@ func benchmark_data(description string, data string, settings run_settings) (dur
 	for !bytes.Contains(read_data, q) {
 		n, err := term.Read(buf)
 		if err != nil {
-			if (errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EINTR)) && n == 0 {
+			if utils.IsAgainOrEintr(err) && n == 0 {
 				continue
 			}
 			break

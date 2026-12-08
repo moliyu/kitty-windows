@@ -29,7 +29,7 @@ def main() -> Dict[str, Dict[str, str]]:
             dirnames.remove('generated')
         for f in filenames:
             if f.endswith('.rst'):
-                with open(os.path.join(dirpath, f)) as stream:
+                with open(os.path.join(dirpath, f), encoding='utf-8') as stream:
                     raw = stream.read()
                 href = os.path.relpath(stream.name, base).replace(os.sep, '/')
                 href = href.rpartition('.')[0] + '/'

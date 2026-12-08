@@ -1,4 +1,4 @@
-//go:build linux || darwin || freebsd || dragonfly
+//go:build linux || darwin || freebsd || dragonfly && !windows
 
 // License: GPLv3 Copyright: 2026, Kovid Goyal, <kovid at kovidgoyal.net>
 

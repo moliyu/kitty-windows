@@ -572,9 +572,11 @@ static void *
 write_loop(void *data) {
     DiskCache *self = (DiskCache *)data;
     set_thread_name("DiskCacheWrite");
+#ifndef _WIN32
     struct pollfd fds[1] = {0};
     fds[0].fd = self->loop_data.wakeup_read_fd;
     fds[0].events = POLLIN;
+#endif
     bool found_dirty_entry = false;
 
     while (!self->shutting_down) {
@@ -598,9 +600,13 @@ write_loop(void *data) {
             mutex(unlock);
         }
 
+#ifdef _WIN32
+        wait_for_wakeup(&self->loop_data);
+#else
         if (poll(fds, 1, -1) > 0 && fds[0].revents & POLLIN) {
             drain_fd(fds[0].fd); // wakeup
         }
+#endif
     }
     return 0;
 }

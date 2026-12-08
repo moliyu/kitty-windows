@@ -17,7 +17,9 @@
 #include "line.h"
 #include "charsets.h"
 #include "base64.h"
+#ifndef _WIN32
 #include <sys/socket.h>
+#endif
 #include <sys/types.h>
 #include <unistd.h>
 #include "cleanup.h"
@@ -26,7 +28,9 @@
 #include "wcswidth.h"
 #include "modes.h"
 #include <stddef.h>
+#ifndef _WIN32
 #include <termios.h>
+#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <locale.h>
@@ -353,6 +357,31 @@ pyset_iutf8(PyObject UNUSED *self, PyObject *args) {
     Py_RETURN_NONE;
 }
 
+#ifdef _WIN32
+static PyObject *
+open_tty(PyObject *self UNUSED, PyObject *args UNUSED) {
+    PyErr_SetString(PyExc_NotImplementedError, "open_tty is not implemented on Windows");
+    return NULL;
+}
+
+static PyObject *
+normal_tty(PyObject *self UNUSED, PyObject *args UNUSED) {
+    PyErr_SetString(PyExc_NotImplementedError, "normal_tty is not implemented on Windows");
+    return NULL;
+}
+
+static PyObject *
+raw_tty(PyObject *self UNUSED, PyObject *args UNUSED) {
+    PyErr_SetString(PyExc_NotImplementedError, "raw_tty is not implemented on Windows");
+    return NULL;
+}
+
+static PyObject *
+close_tty(PyObject *self UNUSED, PyObject *args UNUSED) {
+    PyErr_SetString(PyExc_NotImplementedError, "close_tty is not implemented on Windows");
+    return NULL;
+}
+#else
 static bool
 put_tty_in_raw_mode(int fd, const struct termios *termios_p, bool read_with_timeout, int optional_actions) {
     struct termios raw_termios = *termios_p;
@@ -432,6 +461,7 @@ close_tty(PyObject *self UNUSED, PyObject *args) {
 }
 
 #undef TTY_ARGS
+#endif
 
 static PyObject *
 py_shm_open(PyObject UNUSED *self, PyObject *args) {
@@ -460,9 +490,15 @@ static PyObject *
 locale_is_valid(PyObject *self UNUSED, PyObject *args) {
     char *name;
     if (!PyArg_ParseTuple(args, "s", &name)) return NULL;
+#ifdef _WIN32
+    locale_t test_locale = _create_locale(LC_ALL, name);
+    if (!test_locale) { Py_RETURN_FALSE; }
+    _free_locale(test_locale);
+#else
     locale_t test_locale = newlocale(LC_ALL_MASK, name, NULL);
     if (!test_locale) { Py_RETURN_FALSE; }
     freelocale(test_locale);
+#endif
     Py_RETURN_TRUE;
 }
 
@@ -874,7 +910,11 @@ static PyMethodDef module_methods[] = {
 
 static void
 free_fast_data_types_module(void *m UNUSED) {
+#ifdef _WIN32
+    if (c_locale) _free_locale(c_locale);
+#else
     freelocale(c_locale);
+#endif
     run_at_exit_cleanup_functions();
 }
 
@@ -1064,7 +1104,11 @@ PyInit_fast_data_types(void) {
     if (PyModule_AddObject(m, "StreamingBase64Decoder", (PyObject *)&StreamingBase64Decoder_Type) < 0) return NULL;
     if (PyType_Ready(&StreamingBase64Encoder_Type) < 0) return NULL;
     if (PyModule_AddObject(m, "StreamingBase64Encoder", (PyObject *)&StreamingBase64Encoder_Type) < 0) return NULL;
+#ifdef _WIN32
+    c_locale = _create_locale(LC_NUMERIC, "C");
+#else
     c_locale = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
+#endif
     if (!c_locale) {
         PyErr_NoMemory();
         return NULL;

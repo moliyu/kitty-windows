@@ -47,6 +47,28 @@ secure_random_bytes(void *buf, size_t nbytes) {
     return bytes_read == nbytes;
 }
 #endif
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOUSER
+#define NOUSER
+#endif
+#include <windows.h>
+#include <bcrypt.h>
+
+static inline bool
+secure_random_bytes(void *buf, size_t nbytes) {
+    unsigned char *p = buf;
+    size_t left = nbytes;
+    while (left > 0) {
+        ULONG chunk = left > 0x7fffffffu ? 0x7fffffffu : (ULONG)left;
+        if (BCryptGenRandom(NULL, p, chunk, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return false;
+        p += chunk;
+        left -= chunk;
+    }
+    return true;
+}
 #else
 static inline bool
 secure_random_bytes(void *buf, size_t nbytes) {

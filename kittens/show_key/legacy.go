@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"golang.org/x/sys/unix"
+	"github.com/kovidgoyal/kitty/tools/utils"
 )
 
 var _ = fmt.Print
@@ -68,7 +68,7 @@ func run_legacy_loop(opts *Options) (err error) {
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			if !(errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EBUSY)) {
+			if !utils.IsAgainOrBusy(err) {
 				return err
 			}
 		}

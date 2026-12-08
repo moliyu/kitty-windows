@@ -11,11 +11,11 @@
 typedef union SpritePosition {
     struct {
         sprite_index idx : sizeof(sprite_index) * 8;
-        bool rendered : 1;
-        bool colored : 1;
+        uint32_t rendered : 1;
+        uint32_t colored : 1;
         // A colored sprite that is followed by a sprite with the weight of
         // the foreground color, see vector-glyph-render.c
-        bool fg_mix : 1;
+        uint32_t fg_mix : 1;
         uint32_t : 29;
     };
     uint64_t val;

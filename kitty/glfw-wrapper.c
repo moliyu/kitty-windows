@@ -608,6 +608,12 @@ load_glfw(const char* path) {
     *(void **) (&glfwWaylandInjectKey_impl) = dlsym(handle, "glfwWaylandInjectKey");
     if (glfwWaylandInjectKey_impl == NULL) dlerror(); // clear error indicator
 
+    *(void **) (&glfwGetWin32Window_impl) = dlsym(handle, "glfwGetWin32Window");
+    if (glfwGetWin32Window_impl == NULL) dlerror(); // clear error indicator
+
+    *(void **) (&glfwGetWin32Instance_impl) = dlsym(handle, "glfwGetWin32Instance");
+    if (glfwGetWin32Instance_impl == NULL) dlerror(); // clear error indicator
+
     return NULL;
 }
 

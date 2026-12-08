@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/kovidgoyal/kitty/tools/utils"
 )
 
 var _ = fmt.Print
@@ -49,7 +47,7 @@ func (self *WCWidthIterator) Reset() {
 
 func (self *WCWidthIterator) handle_csi(csi []byte) error {
 	if len(csi) > 1 && csi[len(csi)-1] == 'b' {
-		num_string := utils.UnsafeBytesToString(csi[:len(csi)-1])
+		num_string := string(csi[:len(csi)-1])
 		n, err := strconv.Atoi(num_string)
 		if err == nil && n > 0 {
 			for range n {
@@ -178,7 +176,7 @@ func (self *WCWidthIterator) CurrentWidth() int {
 
 func Stringwidth(text string) int {
 	w := CreateWCWidthIterator()
-	return w.Parse(utils.UnsafeStringToBytes(text))
+	return w.Parse([]byte(text))
 }
 
 func StripEscapeCodes(text string) string {

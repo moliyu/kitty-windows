@@ -2,7 +2,10 @@
 # License: GPL v3 Copyright: 2016, Kovid Goyal <kovid at kovidgoyal.net>
 
 import codecs
-import fcntl
+import sys
+if sys.platform != 'win32':
+    import fcntl
+    import termios
 import io
 import json
 import os
@@ -11,8 +14,6 @@ import shlex
 import shutil
 import signal
 import struct
-import sys
-import termios
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress

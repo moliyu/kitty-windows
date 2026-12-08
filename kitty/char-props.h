@@ -13,48 +13,48 @@
 typedef union CharProps {
     struct __attribute__((packed)) {
 #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-        uint8_t is_extended_pictographic : 1;
-        uint8_t indic_conjunct_break : 2;
-        uint8_t grapheme_break : 4;
-        uint8_t spacing_width : 2;
-        uint8_t is_punctuation : 1;
-        uint8_t is_word_char : 1;
-        uint8_t is_combining_char : 1;
-        uint8_t is_symbol : 1;
-        uint8_t is_non_rendered : 1;
-        uint8_t is_invalid : 1;
-        uint8_t is_emoji_presentation_base : 1;
-        uint8_t category : 5;
-        uint8_t is_emoji : 1;
-        uint8_t shifted_width : 3;
-        uint8_t : 7;
+        uint32_t is_extended_pictographic : 1;
+        uint32_t indic_conjunct_break : 2;
+        uint32_t grapheme_break : 4;
+        uint32_t spacing_width : 2;
+        uint32_t is_punctuation : 1;
+        uint32_t is_word_char : 1;
+        uint32_t is_combining_char : 1;
+        uint32_t is_symbol : 1;
+        uint32_t is_non_rendered : 1;
+        uint32_t is_invalid : 1;
+        uint32_t is_emoji_presentation_base : 1;
+        uint32_t category : 5;
+        uint32_t is_emoji : 1;
+        uint32_t shifted_width : 3;
+        uint32_t : 7;
 #elif __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-        uint8_t : 7;
-        uint8_t shifted_width : 3;
-        uint8_t is_emoji : 1;
-        uint8_t category : 5;
-        uint8_t is_emoji_presentation_base : 1;
-        uint8_t is_invalid : 1;
-        uint8_t is_non_rendered : 1;
-        uint8_t is_symbol : 1;
-        uint8_t is_combining_char : 1;
-        uint8_t is_word_char : 1;
-        uint8_t is_punctuation : 1;
-        uint8_t spacing_width : 2;
-        uint8_t grapheme_break : 4;
-        uint8_t indic_conjunct_break : 2;
-        uint8_t is_extended_pictographic : 1;
+        uint32_t : 7;
+        uint32_t shifted_width : 3;
+        uint32_t is_emoji : 1;
+        uint32_t category : 5;
+        uint32_t is_emoji_presentation_base : 1;
+        uint32_t is_invalid : 1;
+        uint32_t is_non_rendered : 1;
+        uint32_t is_symbol : 1;
+        uint32_t is_combining_char : 1;
+        uint32_t is_word_char : 1;
+        uint32_t is_punctuation : 1;
+        uint32_t spacing_width : 2;
+        uint32_t grapheme_break : 4;
+        uint32_t indic_conjunct_break : 2;
+        uint32_t is_extended_pictographic : 1;
 #else
 #error "Unsupported endianness"
 #endif
     };
     struct __attribute__((packed)) {
 #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-        uint8_t grapheme_segmentation_property : 7;
+        uint32_t grapheme_segmentation_property : 7;
         uint32_t : 25;
 #elif __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
         uint32_t : 25;
-        uint8_t grapheme_segmentation_property : 7;
+        uint32_t grapheme_segmentation_property : 7;
 #else
 #error "Unsupported endianness"
 #endif

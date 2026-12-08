@@ -13,9 +13,25 @@
 #include <errno.h>
 #include <string.h>
 #include <signal.h>
+#ifndef _WIN32
 #include <sys/ioctl.h>
 #include <termios.h>
+#else
+#ifndef CLD_EXITED
+#define CLD_EXITED 1
+#define CLD_KILLED 2
+#define CLD_STOPPED 5
+#define CLD_CONTINUED 6
+#endif
+#endif
 
+#ifdef _WIN32
+static PyObject *
+spawn(PyObject *self UNUSED, PyObject *args UNUSED) {
+    PyErr_SetString(PyExc_NotImplementedError, "POSIX spawn() is not used on Windows; use ConPTY");
+    return NULL;
+}
+#else
 #define EXTRA_ENV_BUFFER_SIZE 64
 
 static char **
@@ -316,6 +332,7 @@ spawn(PyObject *self UNUSED, PyObject *args) {
     if (PyErr_Occurred()) return NULL;
     return PyLong_FromLong(pid);
 }
+#endif
 
 static PyMethodDef module_methods[] = {
     METHODB(spawn, METH_VARARGS), {NULL, NULL, 0, NULL} /* Sentinel */

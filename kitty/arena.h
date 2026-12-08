@@ -42,7 +42,11 @@ typedef struct MA_TYPE_NAME {
 
 static inline void
 MA_CAT(MA_NAME, _free_all)(MA_TYPE_NAME *self) {
-    for (size_t i = 0; i < self->count; i++) free(self->blocks[i].buf);
+    if (MA_BLOCK_SIZE >= sizeof(void *) && MA_BLOCK_SIZE % sizeof(void *) == 0) {
+        for (size_t i = 0; i < self->count; i++) kitty_aligned_free(self->blocks[i].buf);
+    } else {
+        for (size_t i = 0; i < self->count; i++) free(self->blocks[i].buf);
+    }
     free(self->blocks);
     zero_at_ptr(self);
 }
@@ -55,8 +59,9 @@ MA_CAT(MA_NAME, _get)(MA_TYPE_NAME *self, size_t sz) {
         size_t count = self->count + 1;
         size_t block_sz = MAX(required_size, MA_ARENA_NUM_BLOCKS * MA_BLOCK_SIZE);
         void *chunk = NULL;
-        if (MA_BLOCK_SIZE >= sizeof(void *) && MA_BLOCK_SIZE % sizeof(void *) == 0) {
-            if (posix_memalign(&chunk, MA_BLOCK_SIZE, block_sz) != 0) chunk = NULL;
+        const bool is_aligned = MA_BLOCK_SIZE >= sizeof(void *) && MA_BLOCK_SIZE % sizeof(void *) == 0;
+        if (is_aligned) {
+            if (kitty_aligned_alloc(&chunk, MA_BLOCK_SIZE, block_sz) != 0) chunk = NULL;
             else memset(chunk, 0, block_sz);
         } else chunk = calloc(1, block_sz);
         if (!chunk) { return NULL; }
@@ -64,7 +69,8 @@ MA_CAT(MA_NAME, _get)(MA_TYPE_NAME *self, size_t sz) {
             size_t capacity = MAX(8u, 2 * self->capacity);
             MA_BLOCK_TYPE_NAME *blocks = realloc(self->blocks, capacity * sizeof(MA_BLOCK_TYPE_NAME));
             if (!blocks) {
-                free(chunk);
+                if (is_aligned) kitty_aligned_free(chunk);
+                else free(chunk);
                 return NULL;
             }
             self->allocated += (capacity - self->capacity) * sizeof(MA_BLOCK_TYPE_NAME);

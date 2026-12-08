@@ -8,6 +8,74 @@
 #include "loop-utils.h"
 #include "safe-wrappers.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOUSER
+#define NOUSER
+#endif
+#include <windows.h>
+
+static bool
+init_signal_handlers(LoopData *ld) {
+    ld->signal_read_fd = -1;
+    return true;
+}
+
+bool
+init_loop_data(LoopData *ld, ...) {
+    ld->num_handled_signals = 0;
+    va_list valist;
+    va_start(valist, ld);
+    while (true) {
+        int sig = va_arg(valist, int);
+        if (!sig) break;
+        if (ld->num_handled_signals < arraysz(ld->handled_signals)) ld->handled_signals[ld->num_handled_signals++] = sig;
+    }
+    va_end(valist);
+    ld->wakeup_read_fd = -1;
+    ld->signal_read_fd = -1;
+    HANDLE ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!ev) {
+        errno = ENOMEM;
+        return false;
+    }
+    ld->wakeup_event = ev;
+    return init_signal_handlers(ld);
+}
+
+static void
+remove_signal_handlers(LoopData *ld) {
+    ld->signal_read_fd = -1;
+    ld->num_handled_signals = 0;
+}
+
+void
+free_loop_data(LoopData *ld) {
+    if (ld->wakeup_event) {
+        CloseHandle((HANDLE)ld->wakeup_event);
+        ld->wakeup_event = NULL;
+    }
+    ld->wakeup_read_fd = -1;
+    remove_signal_handlers(ld);
+}
+
+void
+wakeup_loop(LoopData *ld, bool in_signal_handler UNUSED, const char *loop_name) {
+    if (ld->wakeup_event && !SetEvent((HANDLE)ld->wakeup_event)) {
+        log_error("Failed to signal %s wakeup event with error: %lu", loop_name, (unsigned long)GetLastError());
+    }
+}
+
+void
+wait_for_wakeup(LoopData *ld) {
+    if (ld->wakeup_event) WaitForSingleObject((HANDLE)ld->wakeup_event, INFINITE);
+}
+
+void
+read_signals(int fd UNUSED, handle_signal_func callback UNUSED, void *data UNUSED) {}
+#else
 #ifndef HAS_SIGNAL_FD
 static int signal_write_fd = -1;
 
@@ -189,6 +257,7 @@ read_signals(int fd, handle_signal_func callback, void *data) {
     }
 #endif
 }
+#endif
 
 static LoopData python_loop_data = {0};
 
@@ -198,7 +267,7 @@ init_signal_handlers_py(PyObject *self UNUSED, PyObject *args) {
         PyErr_SetString(PyExc_RuntimeError, "signal handlers already initialized");
         return NULL;
     }
-#ifndef HAS_SIGNAL_FD
+#if !defined(_WIN32) && !defined(HAS_SIGNAL_FD)
     if (signal_write_fd > -1) {
         PyErr_SetString(PyExc_RuntimeError, "signal handlers already initialized");
         return NULL;
@@ -208,7 +277,7 @@ init_signal_handlers_py(PyObject *self UNUSED, PyObject *args) {
         python_loop_data.handled_signals[python_loop_data.num_handled_signals++] = PyLong_AsLong(PyTuple_GET_ITEM(args, i));
     }
     if (!init_signal_handlers(&python_loop_data)) return PyErr_SetFromErrno(PyExc_OSError);
-#ifdef HAS_SIGNAL_FD
+#if defined(_WIN32) || defined(HAS_SIGNAL_FD)
     return Py_BuildValue("ii", python_loop_data.signal_read_fd, -1);
 #else
     return Py_BuildValue("ii", python_loop_data.signal_fds[0], python_loop_data.signal_fds[1]);

@@ -56,9 +56,11 @@ from .constants import (
     handled_signals,
     is_macos,
     is_wayland,
+    is_windows,
     kitten_exe,
     kitty_exe,
     logo_png_file,
+    shell_path,
     supports_primary_selection,
     website_url,
 )
@@ -252,13 +254,30 @@ class Atexit:
         w.stdin.flush()
 
     def unlink(self, path: str) -> None:
+        if is_windows and not os.path.exists(kitten_exe()):
+            import atexit
+
+            atexit.register(lambda p=path: suppress_unlink(p))
+            return
         self._write_line(f'unlink {path}')
 
     def shm_unlink(self, path: str) -> None:
+        if is_windows and not os.path.exists(kitten_exe()):
+            return
         self._write_line(f'shm_unlink {path}')
 
     def rmtree(self, path: str) -> None:
+        if is_windows and not os.path.exists(kitten_exe()):
+            import atexit
+
+            atexit.register(lambda p=path: shutil.rmtree(p, ignore_errors=True))
+            return
         self._write_line(f'rmtree {path}')
+
+
+def suppress_unlink(path: str) -> None:
+    with suppress(OSError):
+        os.unlink(path)
 
 
 def remove_stale_unix_socket(socket_path: str) -> bool:
@@ -579,10 +598,17 @@ class Boss:
         elif self.allow_remote_control in ('n', 'no', 'false'):
             self.allow_remote_control = 'n'
         self.listening_on: str = ''
+        self._win32_rc_server: Any = None
         listen_fd = -1
         if args.listen_on and self.allow_remote_control in ('y', 'socket', 'socket-only', 'password'):
             try:
-                listen_fd, self.listening_on = listen_on(args.listen_on, self.atexit)
+                if is_windows:
+                    from .windows.remote_control import Win32RemoteControlServer
+
+                    self._win32_rc_server = Win32RemoteControlServer(self, args.listen_on)
+                    self.listening_on = self._win32_rc_server.listening_on
+                else:
+                    listen_fd, self.listening_on = listen_on(args.listen_on, self.atexit)
             except Exception as err:
                 self.misc_config_errors.append(f'Failed to listen on listen_on={args.listen_on} with error: {err}, ignoring')
                 log_error(self.misc_config_errors[-1])
@@ -928,6 +954,38 @@ class Boss:
             self._new_os_window(special_window)
 
     def add_child(self, window: Window) -> None:
+        if is_windows:
+            import subprocess
+
+            argv = list(getattr(window.child, 'final_argv', None) or window.child.argv or [shell_path])
+            # Auto-inject PowerShell shell integration (OSC 7 + OSC 133) for bare pwsh / powershell
+            if len(argv) == 1 and 'disabled' not in get_options().shell_integration:
+                exe_base = os.path.basename(argv[0]).lower()
+                if exe_base in ('pwsh', 'pwsh.exe', 'powershell', 'powershell.exe'):
+                    from .constants import shell_integration_dir
+
+                    ps1 = os.path.join(shell_integration_dir, 'powershell', 'kitty.ps1')
+                    if os.path.isfile(ps1):
+                        escaped_ps1 = ps1.replace("'", "''")
+                        argv = [argv[0], '-NoExit', '-Command', f". '{escaped_ps1}'"]
+            cmdline = subprocess.list2cmdline(argv)
+            cwd = window.child.cwd or None
+            env_map = getattr(window.child, 'final_env', None)
+            env_block: bytes | None = None
+            if env_map:
+                items = sorted(
+                    ((str(k), str(v)) for k, v in env_map.items() if k and '\x00' not in str(k) and '\x00' not in str(v)),
+                    key=lambda kv: kv[0].upper(),
+                )
+                env_block = ('\x00'.join(f'{k}={v}' for k, v in items) + '\x00\x00').encode('utf-8')
+            pid = self.child_monitor.spawn_conpty_child(
+                window.id, cmdline, cwd, window.screen.lines, window.screen.columns, window.screen, env_block
+            )
+            window.child.pid = pid
+            self.window_id_map[window.id] = window
+            if (fw := self.first_window_exit_code) is not None and not fw.pid:
+                fw.monitor(window.child.pid, self)
+            return
         assert window.child.pid is not None and window.child.child_fd is not None
         self.child_monitor.add_child(window.id, window.child.pid, window.child.child_fd, window.screen)
         self.window_id_map[window.id] = window
@@ -1049,7 +1107,12 @@ class Boss:
         if window is not None and response is not None and not isinstance(response, AsyncResponse):
             window.send_cmd_response(response)
         if peer_id > 0:
-            if response is None:
+            if self._win32_rc_server is not None:
+                if response is None:
+                    self._win32_rc_server.send_to_peer(peer_id, b'')
+                elif not isinstance(response, AsyncResponse):
+                    self._win32_rc_server.send_to_peer(peer_id, encode_response_for_peer(response))
+            elif response is None:
                 send_data_to_peer(peer_id, b'')
             elif isinstance(response, AsyncResponse):
                 send_data_to_peer(peer_id, b'', True)
@@ -1424,7 +1487,7 @@ class Boss:
         msg = self.close_windows_with_confirmation_msg((window,), window)[0]
         if not msg and not ignore_shell:
             msg = _('It is running a shell.')
-        if msg:
+        if msg and not (is_windows and not os.path.exists(kitten_exe())):
             msg = _('Are you sure you want to close this window?') + ' ' + msg
             self.confirm(msg, self.handle_close_window_confirmation, window.id, window=window, title=_('Close window?'))
         else:
@@ -1638,7 +1701,7 @@ class Boss:
         x = get_options().confirm_os_window_close[0]
         num = num_active_windows if x < 0 else len(windows)
         needs_confirmation = x != 0 and num >= abs(x)
-        if not needs_confirmation:
+        if not needs_confirmation or (is_windows and not os.path.exists(kitten_exe())):
             self.close_tab_no_confirm(tab)
             return
         msg = msg or _('It has {} windows?').format(num)
@@ -1732,6 +1795,8 @@ class Boss:
         if not getattr(self, 'io_thread_started', False):
             self.child_monitor.start()
             self.io_thread_started = True
+            if self._win32_rc_server is not None:
+                self._win32_rc_server.start()
             for signum in self.child_monitor.handled_signals():
                 handled_signals.add(signum)
             urls: list[str] = getattr(sys, 'cmdline_args_for_open', [])
@@ -2643,7 +2708,7 @@ class Boss:
         q = get_options().confirm_os_window_close[0]
         num = num_active_windows if q < 0 else len(windows)
         needs_confirmation = tm is not None and q != 0 and num >= abs(q)
-        if not needs_confirmation:
+        if not needs_confirmation or (is_windows and not os.path.exists(kitten_exe())):
             self.mark_os_window_for_close(os_window_id)
             return
         if (modal := self.modal_popup_in(tm)) is not None:
@@ -2791,6 +2856,9 @@ class Boss:
             return
         if not self._call_on_quit_watchers({'confirmed': False}):
             set_application_quit_request(NO_CLOSE_REQUESTED)
+            return
+        if is_windows and not os.path.exists(kitten_exe()):
+            set_application_quit_request(IMPERATIVE_CLOSE_REQUESTED, cause)
             return
         msg = msg or _('It has {} windows.').format(num)
         w = self.confirm(_('Are you sure you want to quit kitty?') + ' ' + msg, self.handle_quit_confirmation, window=active_window, title=_('Quit kitty?'))
@@ -3488,6 +3556,9 @@ class Boss:
 
     def destroy(self) -> None:
         self.shutting_down = True
+        if self._win32_rc_server is not None:
+            self._win32_rc_server.close()
+            self._win32_rc_server = None
         self.child_monitor.shutdown_monitor()
         if self.first_window_exit_code is not None:
             # Report the pids reaped by the I/O thread after the last tick of

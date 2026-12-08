@@ -854,7 +854,7 @@ static void
 free_cairo_surface_data(Face *self) {
     if (self->cairo.cr) cairo_destroy(self->cairo.cr);
     if (self->cairo.surface) cairo_surface_destroy(self->cairo.surface);
-    if (self->cairo.buf) free(self->cairo.buf);
+    if (self->cairo.buf) kitty_aligned_free(self->cairo.buf);
 }
 
 static void
@@ -973,12 +973,12 @@ ensure_cairo_resources(Face *self, size_t width, size_t height) {
         self->cairo.width = 0;
         self->cairo.height = 0;
         self->cairo.stride = stride;
-        int ret = posix_memalign(&self->cairo.buf, 64, self->cairo.stride * height);
+        int ret = kitty_aligned_alloc(&self->cairo.buf, 64, self->cairo.stride * height);
         switch (ret) {
             case 0: break;
             case ENOMEM: PyErr_NoMemory(); return false;
             case EINVAL: PyErr_SetString(FreeType_Exception, "Invalid alignment for cairo surface buffer: 64"); return false;
-            default: PyErr_SetString(FreeType_Exception, "Unknown error when calling posix_memalign to create ciro surface buffer"); return false;
+            default: PyErr_SetString(FreeType_Exception, "Unknown error when calling kitty_aligned_alloc to create ciro surface buffer"); return false;
         }
         self->cairo.surface = cairo_image_surface_create_for_data(self->cairo.buf, CAIRO_FORMAT_ARGB32, width, height, self->cairo.stride);
         if (!self->cairo.surface) {

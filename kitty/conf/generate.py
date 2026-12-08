@@ -498,7 +498,7 @@ def go_type_data(parser_func: ParserFuncType, ctype: str, is_multiple: bool = Fa
             _, rsep, fsep = ctype.split('_', 2)
             return 'map[string]string', f'config.ParseStrDict(val, `{rsep}`, `{fsep}`)'
         return f'*{ctype}', f'Parse{ctype}(val)'
-    assert isinstance(parser_func, types.FunctionType)
+    assert callable(parser_func)
     p = parser_func.__name__
     if p == 'int':
         return 'int64', 'strconv.ParseInt(val, 10, 64)'

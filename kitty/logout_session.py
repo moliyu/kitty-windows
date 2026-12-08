@@ -22,7 +22,9 @@
 # that is still running, for example because the logout was cancelled, is never claimed. The kernel releases the lock when the
 # instance dies, however it dies.
 
-import fcntl
+import sys
+if sys.platform != 'win32':
+    import fcntl
 import json
 import os
 import re

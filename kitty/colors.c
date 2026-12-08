@@ -1440,7 +1440,11 @@ static bool
 parse_double(const char *src, double *out) {
     char *endptr;
     errno = 0;
+#ifdef _WIN32
+    *out = _strtod_l(src, &endptr, get_c_locale());
+#else
     *out = strtod_l(src, &endptr, get_c_locale());
+#endif
     return endptr != src && *endptr == 0 && errno == 0;
 }
 

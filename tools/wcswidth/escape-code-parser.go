@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/kovidgoyal/kitty/tools/simdstring"
-	"github.com/kovidgoyal/kitty/tools/utils"
 )
 
 var _ = fmt.Print
@@ -65,7 +64,7 @@ type EscapeCodeParser struct {
 func (self *EscapeCodeParser) InBracketedPaste() bool { return self.state == bracketed_paste }
 
 func (self *EscapeCodeParser) ParseString(s string) error {
-	return self.Parse(utils.UnsafeStringToBytes(s))
+	return self.Parse([]byte(s))
 }
 
 func (self *EscapeCodeParser) ParseByte(b byte) error {

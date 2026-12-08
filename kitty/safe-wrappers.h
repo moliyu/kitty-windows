@@ -8,18 +8,34 @@
 #include "data-types.h"
 #include <errno.h>
 #include <fcntl.h>
+#ifdef _WIN32
+#ifndef O_CLOEXEC
+#define O_CLOEXEC O_NOINHERIT
+#endif
+#ifndef O_NONBLOCK
+#define O_NONBLOCK 0
+#endif
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0
+#endif
+#endif
 #include <limits.h>
+#ifndef _WIN32
 #include <poll.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/mman.h>
 #include <sys/socket.h>
+#endif
 #include <sys/time.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
 
+#ifndef _WIN32
 static inline int
 safe_lockf(int fd, int function, off_t size) {
     while (true) {
@@ -123,9 +139,18 @@ safe_mkstemp(char *template) {
         return fd;
     }
 }
+#else
+static inline int
+safe_mkstemp(char *template) {
+    return kitty_win32_mkstemp(template);
+}
+#endif
 
 static inline int
 safe_open(const char *path, int flags, mode_t mode) {
+#ifdef _WIN32
+    flags |= O_BINARY;
+#endif
     while (true) {
         int fd = open(path, flags, mode);
         if (fd == -1 && errno == EINTR) continue;
@@ -151,6 +176,7 @@ safe_fopen(const char *path, const char *mode) {
     }
 }
 
+#ifndef _WIN32
 static inline int
 safe_shm_open(const char *path, int flags, mode_t mode) {
     while (true) {
@@ -159,6 +185,12 @@ safe_shm_open(const char *path, int flags, mode_t mode) {
         return fd;
     }
 }
+#else
+static inline int
+safe_shm_open(const char *path, int flags, mode_t mode) {
+    return shm_open(path, flags, mode);
+}
+#endif
 
 static inline void
 safe_close(int fd, const char *file UNUSED, const int line UNUSED) {
@@ -217,6 +249,7 @@ safe_dup2(int a, int b) {
     return ret;
 }
 
+#ifndef _WIN32
 // Get the credentials of the process at the other end of the specified
 // connected UNIX socket. Note that these are the credentials the peer had when
 // it called connect()/bind() and the uid/gid are translated into the user
@@ -247,3 +280,4 @@ peer_credentials_are_available(int fd) {
     if (getsockname(fd, (struct sockaddr *)&addr, &sz) != 0) return true;
     return addr.ss_family == AF_UNIX;
 }
+#endif

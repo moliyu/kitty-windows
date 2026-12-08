@@ -1843,7 +1843,7 @@ free_vt_parser(Parser *self) {
         PS *s = (PS *)self->state;
         utf8_decoder_free(&s->utf8_decoder);
         pthread_mutex_destroy(&s->lock);
-        free(self->state);
+        kitty_aligned_free(self->state);
         self->state = NULL;
     }
     Py_TYPE(self)->tp_free((PyObject *)self);
@@ -1905,9 +1905,9 @@ alloc_vt_parser(id_type window_id) {
     Parser *self = (Parser *)Parser_Type.tp_alloc(&Parser_Type, 1);
     if (self != NULL) {
         int ret;
-        if ((ret = posix_memalign((void **)&self->state, BUF_EXTRA, sizeof(PS))) != 0) {
+        if ((ret = kitty_aligned_alloc((void **)&self->state, BUF_EXTRA, sizeof(PS))) != 0) {
             Py_CLEAR(self);
-            PyErr_Format(PyExc_RuntimeError, "Failed to call posix_memalign: %s", strerror(ret));
+            PyErr_Format(PyExc_RuntimeError, "Failed to call kitty_aligned_alloc: %s", strerror(ret));
             return NULL;
         }
         memset(self->state, 0, sizeof(PS));

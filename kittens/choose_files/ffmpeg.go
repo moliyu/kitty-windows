@@ -15,9 +15,9 @@ import (
 	"github.com/hako/durafmt"
 	"github.com/kovidgoyal/imaging/magick"
 	"github.com/kovidgoyal/kitty/tools/icons"
+	"github.com/kovidgoyal/kitty/tools/utils"
 	"github.com/kovidgoyal/kitty/tools/utils/humanize"
 	"github.com/kovidgoyal/kitty/tools/utils/images"
-	"golang.org/x/sys/unix"
 )
 
 var _ = fmt.Print
@@ -45,7 +45,7 @@ func ffmpeg_thumbnail_cmd(path, outpath string) *exec.Cmd {
 func ffmpeg_thumbnail(path, tempath string) error {
 	cmd := ffmpeg_thumbnail_cmd(path, tempath)
 	cmd.Stdin = nil
-	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = utils.DetachedSysProcAttr()
 	var stderr bytes.Buffer
 	cmd.Stdout = nil
 	cmd.Stderr = &stderr
@@ -81,7 +81,7 @@ func ffmpeg_metadata_cmd(path string) *exec.Cmd {
 func ffmpeg_metadata(path string) (ans FFMpegMetadata, err error) {
 	cmd := ffmpeg_metadata_cmd(path)
 	cmd.Stdin = nil
-	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = utils.DetachedSysProcAttr()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

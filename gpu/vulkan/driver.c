@@ -15,8 +15,12 @@
 #define VK_DEFINE_FUNCTION(name) PFN_##name name = NULL;
 VK_GLOBAL_FUNCTIONS(VK_DEFINE_FUNCTION)
 VK_INSTANCE_FUNCTIONS(VK_DEFINE_FUNCTION)
+#ifdef _WIN32
+VK_WIN32_FUNCTIONS(VK_DEFINE_FUNCTION)
+#else
 VK_XLIB_FUNCTIONS(VK_DEFINE_FUNCTION)
 VK_WAYLAND_FUNCTIONS(VK_DEFINE_FUNCTION)
+#endif
 VK_DEBUG_FUNCTIONS(VK_DEFINE_FUNCTION)
 VK_DEVICE_FUNCTIONS(VK_DEFINE_FUNCTION)
 #undef VK_DEFINE_FUNCTION
@@ -120,7 +124,11 @@ debug_messenger(
 // Loading {{{
 static bool
 load_libvulkan(Driver *d) {
+#ifdef _WIN32
+    static const char *names[] = {"vulkan-1.dll"};
+#else
     static const char *names[] = {"libvulkan.so.1", "libvulkan.so"};
+#endif
     for (size_t i = 0; i < arraysz(names) && !d->libvulkan; i++) d->libvulkan = dlopen(names[i], RTLD_LAZY | RTLD_LOCAL);
     if (!d->libvulkan) {
         set_error(d, "Could not load the Vulkan library: %s", dlerror());
@@ -149,11 +157,15 @@ load_instance_functions(Driver *d) {
         return false;                                                      \
     }
     VK_INSTANCE_FUNCTIONS(LOAD)
+#ifdef _WIN32
+    VK_WIN32_FUNCTIONS(LOAD)
+#else
     if (d->platform == GPU_PLATFORM_WAYLAND) {
         VK_WAYLAND_FUNCTIONS(LOAD)
     } else {
         VK_XLIB_FUNCTIONS(LOAD)
     }
+#endif
 #undef LOAD
     if (d->has_debug_utils) {
 #define LOAD(name) name = (PFN_##name)vkGetInstanceProcAddr(d->instance, #name);
@@ -208,7 +220,12 @@ create_instance(Driver *d, GPUPlatform platform) {
         return false;
     }
     vkEnumerateInstanceExtensionProperties(NULL, &num_exts, exts);
+#ifdef _WIN32
+    (void)platform;
+    const char *platform_ext = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
+#else
     const char *platform_ext = platform == GPU_PLATFORM_WAYLAND ? VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME : VK_KHR_XLIB_SURFACE_EXTENSION_NAME;
+#endif
     const char *enabled[4];
     uint32_t num_enabled = 0;
     const char *required[] = {VK_KHR_SURFACE_EXTENSION_NAME, platform_ext};
@@ -466,10 +483,17 @@ shader_target(void *driver UNUSED) {
 static bool
 connect_to_display(void *driver, const GPUNativeWindow *display) {
     Driver *d = driver;
+#ifdef _WIN32
+    if (display->platform != GPU_PLATFORM_WIN32) {
+        set_error(d, "The Vulkan driver on Windows supports only Win32 windows");
+        return false;
+    }
+#else
     if (display->platform != GPU_PLATFORM_X11 && display->platform != GPU_PLATFORM_WAYLAND) {
         set_error(d, "The Vulkan driver supports only X11 and Wayland");
         return false;
     }
+#endif
     d->platform = display->platform;
     d->native_display = display->display;
     if (!load_libvulkan(d) || !create_instance(d, display->platform) || !create_device(d) || !create_shared_objects(d)) return false;

@@ -255,6 +255,14 @@ canberra_play_loop(void *x UNUSED) {
 
 void
 play_canberra_sound(const char *which_sound, const char *event_id, bool is_path, const char *media_role, const char *theme_name) {
+#ifdef _WIN32
+    (void)which_sound;
+    (void)event_id;
+    (void)is_path;
+    (void)media_role;
+    (void)theme_name;
+    return;
+#else
     load_libcanberra();
     if (libcanberra_handle == NULL || canberra_ctx == NULL) return;
     int ret;
@@ -269,6 +277,7 @@ play_canberra_sound(const char *which_sound, const char *event_id, bool is_path,
         if ((ret = pthread_create(&canberra_thread, NULL, canberra_play_loop, NULL)) != 0) return;
     }
     queue_canberra_sound(which_sound, event_id, is_path, media_role, theme_name);
+#endif
 }
 
 static PyObject *

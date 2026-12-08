@@ -12,8 +12,15 @@
 #pragma once
 
 #define VK_NO_PROTOTYPES
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#define VK_USE_PLATFORM_WIN32_KHR
+#else
 #define VK_USE_PLATFORM_XLIB_KHR
 #define VK_USE_PLATFORM_WAYLAND_KHR
+#endif
 #include <vulkan/vulkan.h>
 
 // Functions that need no instance
@@ -42,6 +49,11 @@
     X(vkGetPhysicalDeviceSurfacePresentModesKHR)
 
 // Only the functions of the windowing system in use are loaded
+#ifdef _WIN32
+#define VK_WIN32_FUNCTIONS(X)  \
+    X(vkCreateWin32SurfaceKHR) \
+    X(vkGetPhysicalDeviceWin32PresentationSupportKHR)
+#else
 #define VK_XLIB_FUNCTIONS(X)  \
     X(vkCreateXlibSurfaceKHR) \
     X(vkGetPhysicalDeviceXlibPresentationSupportKHR)
@@ -49,6 +61,7 @@
 #define VK_WAYLAND_FUNCTIONS(X)  \
     X(vkCreateWaylandSurfaceKHR) \
     X(vkGetPhysicalDeviceWaylandPresentationSupportKHR)
+#endif
 
 // Loaded only if the debug utils extension is enabled
 #define VK_DEBUG_FUNCTIONS(X)          \
@@ -124,8 +137,12 @@
 #define VK_DECLARE_FUNCTION(name) extern PFN_##name name;
 VK_GLOBAL_FUNCTIONS(VK_DECLARE_FUNCTION)
 VK_INSTANCE_FUNCTIONS(VK_DECLARE_FUNCTION)
+#ifdef _WIN32
+VK_WIN32_FUNCTIONS(VK_DECLARE_FUNCTION)
+#else
 VK_XLIB_FUNCTIONS(VK_DECLARE_FUNCTION)
 VK_WAYLAND_FUNCTIONS(VK_DECLARE_FUNCTION)
+#endif
 VK_DEBUG_FUNCTIONS(VK_DECLARE_FUNCTION)
 VK_DEVICE_FUNCTIONS(VK_DECLARE_FUNCTION)
 extern PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;

@@ -4745,6 +4745,8 @@ set_mode_from_const(Screen *self, unsigned int mode, bool val) {
         default:
             private = mode >= 1 << 5;
             if (private) mode >>= 5;
+            // Windows ConPTY emits DECSET 9001 (Win32 Input Mode); ignore quietly
+            if (private && mode == 9001) break;
             log_error("%s %s %u %s", ERROR_PREFIX, "Unsupported screen mode: ", mode, private ? "(private)" : "");
     }
 #undef SIMPLE_MODE

@@ -49,6 +49,8 @@ static void
 native_window_for_gpu(GLFWwindow *w, GPUNativeWindow *ans) {
 #ifdef __APPLE__
     *ans = (GPUNativeWindow){.platform = GPU_PLATFORM_COCOA, .handle = w ? glfwGetCocoaView(w) : NULL};
+#elif defined(_WIN32)
+    *ans = (GPUNativeWindow){.platform = GPU_PLATFORM_WIN32, .display = glfwGetWin32Instance ? glfwGetWin32Instance() : NULL, .handle = (w && glfwGetWin32Window) ? glfwGetWin32Window(w) : NULL};
 #else
     if (global_state.is_wayland) {
         *ans = (GPUNativeWindow){.platform = GPU_PLATFORM_WAYLAND, .display = glfwGetWaylandDisplay(), .handle = w ? glfwGetWaylandWindow(w) : NULL};
@@ -2564,7 +2566,7 @@ create_os_window(PyObject UNUSED *self, PyObject *args, PyObject *kw) {
     static bool is_first_window = true;
     if (is_first_window) {
 #ifndef __APPLE__
-        glfwConfigureMomentumScroller(OPT(momentum_scroll), -1, -1, 0);
+        if (glfwConfigureMomentumScroller) glfwConfigureMomentumScroller(OPT(momentum_scroll), -1, -1, 0);
 #endif
         glfwSetApplicationCloseCallback(application_close_requested_callback);
         glfwSetCurrentSelectionCallback(get_current_selection);
@@ -2600,7 +2602,7 @@ create_os_window(PyObject UNUSED *self, PyObject *args, PyObject *kw) {
     bool want_semi_transparent = (1.0 - OPT(background_opacity) >= 0.01) || OPT(dynamic_background_opacity);
     glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, want_semi_transparent);
     const GPUSurfaceConfig surface_config = gpu_surface_config(want_semi_transparent);
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
     if (!global_state.is_wayland) {
         // The GPU driver may need the X11 window to use a particular visual
         GPUNativeWindow display;
@@ -3102,6 +3104,8 @@ glfw_init(PyObject UNUSED *self, PyObject *args) {
         // module, which exports only the functions of its own platform.
 #ifdef __APPLE__
         const GPUNativeWindow display = {.platform = GPU_PLATFORM_COCOA};
+#elif defined(_WIN32)
+        const GPUNativeWindow display = {.platform = GPU_PLATFORM_WIN32, .display = glfwGetWin32Instance ? glfwGetWin32Instance() : NULL};
 #else
         void *wl_display = glfwGetWaylandDisplay ? glfwGetWaylandDisplay() : NULL;
         // On X11, render frames need the Present extension, see glfwX11RequestFrameEvent()
@@ -3150,7 +3154,11 @@ static PyObject *
 glfw_wayland_inject_init(PyObject UNUSED *self, PyObject *args) {
     const char *path, *wayland_display;
     if (!PyArg_ParseTuple(args, "ss", &path, &wayland_display)) return NULL;
+#ifdef _WIN32
+    if (_putenv_s("WAYLAND_DISPLAY", wayland_display) != 0) {
+#else
     if (setenv("WAYLAND_DISPLAY", wayland_display, 1) != 0) {
+#endif
         PyErr_SetFromErrno(PyExc_OSError);
         return NULL;
     }
@@ -3637,7 +3645,7 @@ swap_window_buffers(OSWindow *os_window) {
 
 void
 wakeup_main_loop(void) {
-    glfwPostEmptyEvent();
+    if (glfwPostEmptyEvent_impl) glfwPostEmptyEvent();
 }
 
 bool

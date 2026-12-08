@@ -7,16 +7,17 @@
 #pragma once
 
 #include "data-types.h"
+#include "vt-parser-input.h"
 
 typedef struct {
     int x;
 } PARSER_STATE_HANDLE;
 
-typedef struct Parser {
+struct Parser {
     PyObject_HEAD
 
         PARSER_STATE_HANDLE *state;
-} Parser;
+};
 
 typedef struct ParseData {
     PyObject *dump_callback;
@@ -39,10 +40,8 @@ void reset_vt_parser(Parser *);
 
 
 // The following are thread safe, using an internal lock
-uint8_t *vt_parser_create_write_buffer(Parser *, size_t *);
 // Same as vt_parser_create_write_buffer() except that it returns NULL instead of aborting if a write buffer already exists
 uint8_t *vt_parser_create_write_buffer_if_none(Parser *, size_t *);
-void vt_parser_commit_write(Parser *, size_t);
 bool vt_parser_has_space_for_input(const Parser *);
 void parse_worker(void *p, ParseData *data, bool flush);
 void parse_worker_dump(void *p, ParseData *data, bool flush);

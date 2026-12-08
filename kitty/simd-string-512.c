@@ -91,7 +91,7 @@ composite_alpha_mask_512(uint32_t *dst, const uint8_t *mask, const size_t num_pi
     _mm256_zeroupper();
 }
 
-static inline __m512i
+static inline __attribute__((always_inline)) __m512i
 div255_epu16_512(const __m512i x) {
     // rounding division of 16-bit lanes by 255, exact for values <= 65407, matches div255_round()
     const __m512i y = _mm512_add_epi16(x, _mm512_set1_epi16(128));
@@ -101,7 +101,7 @@ div255_epu16_512(const __m512i x) {
 // Blend the 4-byte RGBA pixels in over onto the pixels in under, with under considered fully
 // opaque: out_c = round((over_c * alpha + under_c * (255 - alpha)) / 255) for each of the first
 // three channels, with the alpha bytes set to 255
-static inline __m512i
+static inline __attribute__((always_inline)) __m512i
 blend_opaque_pixels_512(const __m512i under, const __m512i over) {
     const __m512i zero = _mm512_setzero_si512();
     const __m512i alpha = _mm512_shuffle_epi8(over, _mm512_broadcast_i32x4(_mm_set_epi8(15, 15, 15, 15, 11, 11, 11, 11, 7, 7, 7, 7, 3, 3, 3, 3)));

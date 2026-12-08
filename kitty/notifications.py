@@ -714,9 +714,12 @@ class FreeDesktopIntegration(DesktopIntegration):
     supports_body_markup: bool = True
 
     def initialize(self) -> None:
-        from .fast_data_types import dbus_set_notification_callback
+        import sys
 
-        dbus_set_notification_callback(self.dispatch_event_from_desktop)
+        if sys.platform != 'win32':
+            from .fast_data_types import dbus_set_notification_callback
+
+            dbus_set_notification_callback(self.dispatch_event_from_desktop)
         # map the id returned by the notification daemon to the
         # desktop_notification_id we use for the notification
         self.dbus_to_desktop: 'OrderedDict[int, int]' = OrderedDict()
@@ -937,6 +940,59 @@ class Log:
         log_error(*a, **kw)
 
 
+class WindowsIntegration(DesktopIntegration):
+    supports_close_events: bool = False
+    supports_body: bool = True
+    supports_buttons: bool = False
+    supports_sound: bool = True
+    supports_sound_names: str = 'none'
+    supports_timeout_natively: bool = False
+
+    def initialize(self) -> None:
+        self._next_id = 1
+        self._live: set[int] = set()
+
+    def query_live_notifications(self, channel_id: int, identifier: str) -> None:
+        self.notification_manager.send_live_response(channel_id, identifier, tuple(self._live))
+
+    def close_notification(self, desktop_notification_id: int) -> bool:
+        self._live.discard(desktop_notification_id)
+        return True
+
+    def notify(self, nc: NotificationCommand, existing_desktop_notification_id: int | None) -> int:
+        import subprocess
+        import threading
+        from xml.sax.saxutils import escape
+
+        nid = existing_desktop_notification_id if existing_desktop_notification_id is not None else self._next_id
+        if existing_desktop_notification_id is None:
+            self._next_id += 1
+        self._live.add(nid)
+        title = escape(nc.title or 'kitty')
+        body = escape(nc.body or '')
+        xml = f'<toast><visual><binding template="ToastText02"><text id="1">{title}</text><text id="2">{body}</text></binding></visual></toast>'
+        ps = (
+            '[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;'
+            '[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null;'
+            f'$doc = New-Object Windows.Data.Xml.Dom.XmlDocument; $doc.LoadXml(@\'\n{xml}\n\'@);'
+            '$toast = [Windows.UI.Notifications.ToastNotification]::new($doc);'
+            '[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("kitty").Show($toast)'
+        )
+
+        def _show() -> None:
+            with suppress(Exception):
+                subprocess.run(
+                    ['powershell.exe', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                    timeout=10,
+                )
+
+        threading.Thread(target=_show, daemon=True).start()
+        return nid
+
+
 class NotificationManager:
     def __init__(
         self,
@@ -949,7 +1005,14 @@ class NotificationManager:
         global debug_desktop_integration
         debug_desktop_integration = debug
         if desktop_integration is None:
-            self.desktop_integration = MacOSIntegration(self) if is_macos else FreeDesktopIntegration(self)
+            import sys
+
+            if is_macos:
+                self.desktop_integration: DesktopIntegration = MacOSIntegration(self)
+            elif sys.platform == 'win32':
+                self.desktop_integration = WindowsIntegration(self)
+            else:
+                self.desktop_integration = FreeDesktopIntegration(self)
         else:
             self.desktop_integration = desktop_integration
         self.channel = channel

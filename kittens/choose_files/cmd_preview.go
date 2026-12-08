@@ -11,9 +11,9 @@ import (
 	"slices"
 
 	"github.com/kovidgoyal/kitty/tools/icons"
+	"github.com/kovidgoyal/kitty/tools/utils"
 	"github.com/kovidgoyal/kitty/tools/utils/humanize"
 	"github.com/kovidgoyal/kitty/tools/utils/images"
-	"golang.org/x/sys/unix"
 )
 
 var _ = fmt.Print
@@ -49,7 +49,7 @@ func (c cmd_renderer) Render(path string) (m map[string][]byte, mi metadata, img
 	cmdline := append(slices.Clone(c.cmdline), path)
 	cmd := exec.Command(cmdline[0], cmdline[1:]...)
 	cmd.Stdin = nil
-	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = utils.DetachedSysProcAttr()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

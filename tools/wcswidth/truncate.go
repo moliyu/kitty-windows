@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-
-	"github.com/kovidgoyal/kitty/tools/utils"
 )
 
 var _ = fmt.Print
@@ -30,7 +28,7 @@ type truncate_iterator struct {
 
 func (self *truncate_iterator) handle_csi(csi []byte) error {
 	if len(csi) > 1 && csi[len(csi)-1] == 'b' { // repeat previous char escape code
-		num_string := utils.UnsafeBytesToString(csi[:len(csi)-1])
+		num_string := string(csi[:len(csi)-1])
 		n, err := strconv.Atoi(num_string)
 		if err == nil && n > 0 {
 			width_before_repeat := self.w.current_width
@@ -110,7 +108,7 @@ func TruncateToVisualLengthWithWidth(text string, length int) (truncated string,
 	t.limit = length
 	t.limit_exceeded_at = nil
 	t.w.current_width = 0
-	truncate_point, width := t.parse(utils.UnsafeStringToBytes(text))
+	truncate_point, width := t.parse([]byte(text))
 	return text[:truncate_point], width
 }
 

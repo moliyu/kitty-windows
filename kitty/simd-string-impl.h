@@ -260,11 +260,11 @@ w(right, one_byte, 1) w(right, two_bytes, 2) w(right, four_bytes, 4) w(right, ei
     }
 
 
-static inline integer_t
+static inline __attribute__((always_inline)) integer_t
 shift_right_by_bytes(const integer_t A, unsigned n) {
     shift_right_by_bytes_macro(A, n)
 }
-static inline integer_t
+static inline __attribute__((always_inline)) integer_t
 shift_left_by_bytes(const integer_t A, unsigned n){shift_left_by_bytes_macro(A, n)}
 
 #define w(dir, word, num) \
@@ -406,7 +406,7 @@ bytes_to_first_match_ignoring_leading_n(const integer_t vec, const uintptr_t num
 
 // }}}
 
-static inline integer_t
+static inline __attribute__((always_inline)) integer_t
 zero_last_n_bytes(const integer_t vec, const char n) {
     integer_t mask = create_all_ones_integer();
     mask = shift_left_by_bytes(mask, n);

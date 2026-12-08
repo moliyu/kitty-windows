@@ -38,6 +38,8 @@ require (
 // Uncomment the following to use a local checkout of imaging
 // replace github.com/kovidgoyal/imaging => ../imaging
 
+replace github.com/kovidgoyal/go-shm/v2 => ./3rdparty/go-shm
+
 require (
 	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect

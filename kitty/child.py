@@ -3,7 +3,11 @@
 
 import os
 import sys
-import termios
+if sys.platform != 'win32':
+    import termios
+    _TCSANOW = termios.TCSANOW
+else:
+    _TCSANOW = 0
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager, suppress
@@ -613,6 +617,18 @@ class Child:
             return None
         opts = fast_data_types.get_options()
         self.forked = True
+        if sys.platform == 'win32':
+            self.stdin = None
+            self.child_fd = -1
+            self.terminal_ready_fd = -1
+            self.initial_termios_state = None
+            self.final_env, _ = self.get_final_env()
+            argv = list(self.argv) if self.argv else [shell_path]
+            self.final_argv = argv
+            self.final_exe = argv[0]
+            self.final_argv0 = argv[0]
+            self.pid = 0
+            return 0
         master, slave = openpty()
         stdin, self.stdin = self.stdin, None
         ready_read_fd, ready_write_fd = os.pipe()
@@ -757,8 +773,9 @@ class Child:
         self.terminal_ready_fd = -1
 
     def mark_terminal_ready(self) -> None:
-        os.close(self.terminal_ready_fd)
-        self.terminal_ready_fd = -1
+        if self.terminal_ready_fd > -1:
+            os.close(self.terminal_ready_fd)
+            self.terminal_ready_fd = -1
 
     def cmdline_of_pid(self, pid: int) -> list[str]:
         try:
@@ -983,7 +1000,7 @@ class Child:
     def send_signal_for_key(self, key_num: bytes) -> bool:
         import signal
 
-        if self.child_fd is None:
+        if sys.platform == 'win32' or self.child_fd is None:
             return False
         t = termios.tcgetattr(self.child_fd)
         if not t[3] & termios.ISIG:
@@ -1001,7 +1018,9 @@ class Child:
         os.killpg(pgrp, s)
         return True
 
-    def reset_termios_state(self, when: int = termios.TCSANOW) -> None:
+    def reset_termios_state(self, when: int = _TCSANOW) -> None:
+        if sys.platform == 'win32':
+            return
         if self.initial_termios_state is not None and self.child_fd is not None:
             try:
                 termios.tcsetattr(self.child_fd, when, self.initial_termios_state)

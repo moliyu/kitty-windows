@@ -11,6 +11,28 @@
 #include <unistd.h>
 #include <signal.h>
 
+#ifdef _WIN32
+typedef struct {
+    int si_signo;
+    int si_code;
+    long si_pid;
+    long si_uid;
+    void *si_addr;
+    int si_status;
+    union {
+        int sival_int;
+        void *sival_ptr;
+    } si_value;
+} siginfo_t;
+
+typedef struct {
+    void *wakeup_event;
+    int wakeup_read_fd;
+    int signal_read_fd;
+    int handled_signals[16];
+    size_t num_handled_signals;
+} LoopData;
+#else
 #ifdef __has_include
 #if __has_include(<sys/signalfd.h>)
 #define HAS_SIGNAL_FD
@@ -41,16 +63,23 @@ typedef struct {
     int handled_signals[16];
     size_t num_handled_signals;
 } LoopData;
+#endif
 typedef bool (*handle_signal_func)(const siginfo_t *siginfo, void *data);
 
 bool init_loop_data(LoopData *ld, ...);
 void free_loop_data(LoopData *ld);
 void wakeup_loop(LoopData *ld, bool in_signal_handler, const char *);
 void read_signals(int fd, handle_signal_func callback, void *data);
+#ifdef _WIN32
+void wait_for_wakeup(LoopData *ld);
+#endif
 
 static inline bool
 self_pipe(int fds[2], bool nonblock) {
-#ifdef __APPLE__
+#ifdef _WIN32
+    (void)nonblock;
+    return _pipe(fds, 4096, _O_BINARY | _O_NOINHERIT) == 0;
+#elif defined(__APPLE__)
     int flags;
     flags = pipe(fds);
     if (flags != 0) return false;

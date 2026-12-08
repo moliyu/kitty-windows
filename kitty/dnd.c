@@ -1097,6 +1097,18 @@ drop_send_dir_listing(Window *w, const char *path) {
     while ((de = readdir(dir)) != NULL) {
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
 
+#ifdef _WIN32
+        char full[PATH_MAX];
+        if (snprintf(full, sizeof(full), "%s/%s", path, de->d_name) >= (int)sizeof(full)) continue;
+        struct stat est;
+        if (stat(full, &est) < 0) continue;
+        unsigned char dtype = S_ISREG(est.st_mode) ? 1 : (S_ISDIR(est.st_mode) ? 2 : 0);
+        if (!dtype) continue;
+        const bool is_dir = dtype == 2;
+        const bool is_lnk = false;
+        (void)is_dir;
+        (void)is_lnk;
+#else
         unsigned char dtype = de->d_type;
         if (dtype == DT_UNKNOWN) {
             /* Fall back to lstat when d_type is unavailable */
@@ -1110,6 +1122,7 @@ drop_send_dir_listing(Window *w, const char *path) {
             else continue;
         }
         if (dtype != DT_REG && dtype != DT_DIR && dtype != DT_LNK) continue;
+#endif
 
         if (ents_num >= ents_cap) {
             ents_cap *= 2;
@@ -1191,6 +1204,11 @@ drop_send_symlink_target(Window *w, const char *link_path, const char *target, s
 
 static void
 drop_send_symlink(Window *w, const char *path) {
+#ifdef _WIN32
+    (void)path;
+    drop_send_error(w, ENOSYS, "symlinks not supported for drop data on Windows");
+    return;
+#else
     char target[PATH_MAX];
     ssize_t tgtsz;
     if ((tgtsz = readlink(path, target, sizeof(target) - 1)) < 0) {
@@ -1198,6 +1216,7 @@ drop_send_symlink(Window *w, const char *path) {
         return;
     }
     drop_send_symlink_target(w, path, target, (size_t)tgtsz);
+#endif
 }
 
 /* Send the file/directory at URI-list index idx.
@@ -1235,7 +1254,11 @@ do_drop_request_uri_data(Window *w, int32_t mime_idx, int32_t file_idx) {
     }
 
     struct stat st;
+#ifdef _WIN32
+    if (stat(path, &st) < 0) {
+#else
     if (lstat(path, &st) < 0) {
+#endif
         log_error("lstat() of uri-list entry num: %d (%s) failed with error: %s", file_n, path, strerror(errno));
         switch (errno) {
             case ENOENT:

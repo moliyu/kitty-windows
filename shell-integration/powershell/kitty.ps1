@@ -1,0 +1,55 @@
+# kitty shell integration for PowerShell (pwsh / Windows PowerShell)
+# Emits OSC 7 (CWD reporting) and OSC 133 (prompt / command lifecycle markers)
+if ($Global:__KITTY_SHELL_INTEGRATION_LOADED) { return }
+$Global:__KITTY_SHELL_INTEGRATION_LOADED = $true
+
+$Global:__kitty_orig_prompt = $function:prompt
+$Global:__kitty_last_cmd_ran = $false
+
+function Global:prompt {
+    $lastSuccess = $?
+    $lastExit = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($lastSuccess) { 0 } else { 1 }
+    $esc = [char]27
+    $bel = [char]7
+
+    $out = ''
+    if ($Global:__kitty_last_cmd_ran) {
+        $out += "${esc}]133;D;${lastExit}${bel}"
+    }
+    $Global:__kitty_last_cmd_ran = $true
+
+    # Report CWD via OSC 7 (file://<hostname>/<drive>:/...)
+    try {
+        $loc = $executionContext.SessionState.Path.CurrentLocation
+        if ($loc.Provider.Name -eq 'FileSystem') {
+            $p = $loc.ProviderPath -replace '\\', '/'
+            $encoded = [System.Uri]::EscapeUriString($p)
+            $hostName = [System.Net.Dns]::GetHostName()
+            $out += "${esc}]7;kitty-shell-cwd://${hostName}/${encoded}${bel}"
+        }
+    } catch {}
+
+    # Mark prompt start (OSC 133;A)
+    $out += "${esc}]133;A;redraw=last-line${bel}"
+
+    $promptText = if ($Global:__kitty_orig_prompt) {
+        & $Global:__kitty_orig_prompt
+    } else {
+        "PS $($executionContext.SessionState.Path.CurrentLocation)> "
+    }
+
+    # Mark prompt end / command input start (OSC 133;B)
+    return "${out}${promptText}${esc}]133;B${bel}"
+}
+
+if (Get-Module -ListAvailable PSReadLine) {
+    try {
+        $origAccept = (Get-PSReadLineKeyHandler -Bound | Where-Object { $_.Key -eq 'Enter' } | Select-Object -First 1)
+        Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
+            $esc = [char]27
+            $bel = [char]7
+            [Console]::Write("${esc}]133;C${bel}")
+            [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
+        }
+    } catch {}
+}

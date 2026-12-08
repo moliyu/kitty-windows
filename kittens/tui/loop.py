@@ -9,7 +9,14 @@ import re
 import selectors
 import signal
 import sys
-import termios
+import sys
+if sys.platform != 'win32':
+    import termios
+    _TCSANOW = termios.TCSANOW
+    _TCSADRAIN = termios.TCSADRAIN
+else:
+    _TCSANOW = 0
+    _TCSADRAIN = 0
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from enum import Enum, IntFlag, auto
@@ -62,7 +69,7 @@ ftc_code = str(FILE_TRANSFER_CODE)
 
 
 class TermManager:
-    def __init__(self, optional_actions: int = termios.TCSANOW, use_alternate_screen: bool = True, mouse_tracking: MouseTracking = MouseTracking.none) -> None:
+    def __init__(self, optional_actions: int = _TCSANOW, use_alternate_screen: bool = True, mouse_tracking: MouseTracking = MouseTracking.none) -> None:
         self.extra_finalize: str | None = None
         self.optional_actions = optional_actions
         self.use_alternate_screen = use_alternate_screen
@@ -207,7 +214,7 @@ sanitize_bracketed_paste: str = '[\x03\x04\x0e\x0f\r\x07\x7f\x8d\x8e\x8f\x90\x9b
 
 
 class Loop:
-    def __init__(self, sanitize_bracketed_paste: str = sanitize_bracketed_paste, optional_actions: int = termios.TCSADRAIN):
+    def __init__(self, sanitize_bracketed_paste: str = sanitize_bracketed_paste, optional_actions: int = _TCSADRAIN):
         if is_macos:
             # On macOS PTY devices are not supported by the KqueueSelector and
             # the PollSelector is broken, causes 100% CPU usage

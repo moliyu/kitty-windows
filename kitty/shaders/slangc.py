@@ -26,16 +26,19 @@ added to the stderr data of the response.
 
 import os
 import selectors
+import shutil
 import signal
 import struct
 import subprocess
+import sys
 import threading
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager, suppress
 from typing import NamedTuple
 
-from kitty.constants import kitty_slangc_exe
+from kitty.constants import kitty_base_dir, kitty_slangc_exe
 
 OP_COMPILE, OP_CRASH = 1, 2
 FLAG_EXITING = 1
@@ -290,8 +293,26 @@ class Pool:
                     return
         s.close()
 
+    def _win32_slangc(self) -> str:
+        candidates = [
+            self.exe,
+            os.environ.get('SLANGC', ''),
+            os.path.join(kitty_base_dir, 'build', 'slang', 'dist', 'bin', 'slangc.exe'),
+            shutil.which('slangc') or '',
+        ]
+        for c in candidates:
+            if c and os.path.isfile(c):
+                return c
+        raise SlangcNotAvailable('Could not find slangc.exe on Windows; set SLANGC or install shader-slang')
+
     def version(self) -> str:
         if not self._version:
+            if sys.platform == 'win32':
+                exe = self._win32_slangc()
+                cp = subprocess.run([exe, '-v'], capture_output=True, check=False)
+                out = (cp.stdout or cp.stderr).decode('utf-8', 'replace').strip()
+                self._version = out or 'unknown'
+                return self._version
             self.checkin(self.checkout())
         return self._version
 
@@ -304,6 +325,25 @@ class Pool:
         have started are allowed to complete, so that no partially written outputs are left
         behind, and requests that have not started are not run.
         """
+        if sys.platform == 'win32':
+            exe = self._win32_slangc()
+            req_list = list(enumerate(requests))
+            if not req_list:
+                return
+            workers = min(max_workers or available_cpus(), len(req_list))
+
+            def _run_one(idx: int, req: Request) -> tuple[int, subprocess.CompletedProcess[bytes]]:
+                if on_start is not None:
+                    on_start(idx)
+                cmd = [exe, *req.args]
+                cp = subprocess.run(cmd, input=req.input, cwd=req.cwd or None, capture_output=True)
+                return idx, cp
+
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = [ex.submit(_run_one, idx, req) for idx, req in req_list]
+                for fut in as_completed(futs):
+                    yield fut.result()
+            return
         pending = deque(enumerate(requests))
         max_workers = min(max_workers or available_cpus(), len(pending))
         busy: dict[Server, int] = {}
