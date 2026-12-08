@@ -5,6 +5,7 @@
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import sysconfig
@@ -24,6 +25,18 @@ def find_dll_deps(binary: Path) -> list[str]:
     if cp.returncode != 0:
         return []
     return DLL_RE.findall(cp.stdout)
+
+
+def write_png_as_ico(png_path: Path, ico_path: Path) -> None:
+    """Wrap a PNG image in a standard Windows Vista+ ICO container."""
+    png = png_path.read_bytes()
+    # Read width/height from PNG IHDR chunk (bytes 16..24)
+    w, h = struct.unpack('>II', png[16:24])
+    bw = 0 if w >= 256 else w
+    bh = 0 if h >= 256 else h
+    header = struct.pack('<HHH', 0, 1, 1)  # reserved=0, type=1 (ICO), count=1
+    entry = struct.pack('<BBBBHHII', bw, bh, 0, 0, 1, 32, len(png), 6 + 16)
+    ico_path.write_bytes(header + entry + png)
 
 
 def copy_tree_filtered(src: Path, dst: Path, ignore_fn=None) -> None:
@@ -64,6 +77,11 @@ def main() -> None:
         src = ROOT / asset
         if src.is_dir():
             copy_tree_filtered(src, DIST / asset, shutil.ignore_patterns('__pycache__'))
+
+    # Generate Windows .ico for shortcuts and installer
+    logo_png = ROOT / 'logo' / 'kitty.png'
+    if logo_png.is_file():
+        write_png_as_ico(logo_png, DIST / 'kitty.ico')
 
     # Copy Python standard library (trimmed of tests/GUI bloat)
     pyver = f'python{sys.version_info.major}.{sys.version_info.minor}'

@@ -102,7 +102,7 @@ jobs:
           set -euo pipefail
           PYTHONUTF8=1 python3 kitty/windows/bundle.py
 
-      - name: Verify standalone portable bundle
+      - name: Verify standalone portable bundle and build Inno Setup installer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -112,16 +112,22 @@ jobs:
           .\dist\kitty-windows\kitty.exe --version
           .\dist\kitty-windows\kitten.exe --version
           Compress-Archive -Path .\dist\kitty-windows\* -DestinationPath .\dist\kitty-windows-x86_64.zip -Force
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" kitty\windows\installer.iss
+          Get-Item .\dist\kitty-windows-x86_64.zip, .\dist\kitty-windows-x86_64-setup.exe | Select-Object Name, Length
 
-      - name: Upload portable Windows ZIP artifact
+      - name: Upload portable ZIP and Windows Installer artifacts
         uses: actions/upload-artifact@v4
         with:
           name: kitty-windows-x86_64
-          path: dist/kitty-windows-x86_64.zip
+          path: |
+            dist/kitty-windows-x86_64.zip
+            dist/kitty-windows-x86_64-setup.exe
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/kitty-windows-x86_64.zip
+          files: |
+            dist/kitty-windows-x86_64.zip
+            dist/kitty-windows-x86_64-setup.exe
           generate_release_notes: true

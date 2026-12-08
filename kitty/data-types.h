@@ -40,7 +40,7 @@ kitty_aligned_free(void *ptr) {
 }
 
 static inline char *
-strndup(const char *s, size_t n) {
+kitty_win32_strndup(const char *s, size_t n) {
     size_t len = strnlen(s, n);
     char *copy = (char *)malloc(len + 1);
     if (copy) {
@@ -49,6 +49,8 @@ strndup(const char *s, size_t n) {
     }
     return copy;
 }
+#undef strndup
+#define strndup kitty_win32_strndup
 #else
 static inline int
 kitty_aligned_alloc(void **memptr, size_t alignment, size_t size) {
