@@ -1009,6 +1009,13 @@ def main(args: list[str] = sys.argv) -> None:
     make_bitfields()
     make_simdstring()
     make_vt_sources()
+    for posix_pkg in ('kittens/dnd', 'kittens/ssh', 'kittens/transfer', 'kittens/desktop_ui', 'kittens/remote_file'):
+        for gen_path in glob.glob(os.path.join(posix_pkg, '*_generated.go')):
+            with open(gen_path, encoding='utf-8') as gf:
+                content = gf.read()
+            if not content.startswith('//go:build !windows'):
+                with open(gen_path, 'w', encoding='utf-8') as gf:
+                    gf.write('//go:build !windows\n\n' + content)
     print(json.dumps(changed, indent=2))
 
 
