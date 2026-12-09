@@ -27,12 +27,21 @@ type Message struct {
 }
 
 func main(args []string, opts *Options) (rc int, err error) {
-	if tty.IsTerminal(os.Stdin.Fd()) {
-		return 1, fmt.Errorf("Input data for this kitten must be piped as JSON to STDIN")
-	}
-	data, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		return 1, err
+	var data []byte
+	if envFile := os.Getenv("KITTY_SHOW_ERROR_FILE"); envFile != "" {
+		data, err = os.ReadFile(envFile)
+		_ = os.Remove(envFile)
+		if err != nil {
+			return 1, err
+		}
+	} else {
+		if tty.IsTerminal(os.Stdin.Fd()) {
+			return 1, fmt.Errorf("Input data for this kitten must be piped as JSON to STDIN")
+		}
+		data, err = io.ReadAll(os.Stdin)
+		if err != nil {
+			return 1, err
+		}
 	}
 	m := Message{}
 	err = json.Unmarshal(data, &m)

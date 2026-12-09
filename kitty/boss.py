@@ -3281,10 +3281,17 @@ class Boss:
         env = {}
         env['KITTEN_RUNNING_AS_UI'] = '1'
         env['KITTY_CONFIG_DIRECTORY'] = config_dir
+        payload = json.dumps({'msg': msg, 'tb': tb}).encode()
+        if is_windows:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(prefix='kitty-show-error-', suffix='.json', delete=False) as tf:
+                tf.write(payload)
+                env['KITTY_SHOW_ERROR_FILE'] = tf.name
         return SpecialWindow(
             cmd,
             override_title=title,
-            stdin=json.dumps({'msg': msg, 'tb': tb}).encode(),
+            stdin=payload,
             env=env,
             overlay_for=overlay_for,
         )
