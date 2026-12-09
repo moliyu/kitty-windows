@@ -18,14 +18,24 @@ function Global:prompt {
     }
     $Global:__kitty_last_cmd_ran = $true
 
-    # Report CWD via OSC 7 (file://<hostname>/<drive>:/...)
+    # Report CWD via OSC 7 and update window/tab title via OSC 2 (matching macOS/Linux kitty)
     try {
         $loc = $executionContext.SessionState.Path.CurrentLocation
         if ($loc.Provider.Name -eq 'FileSystem') {
-            $p = $loc.ProviderPath -replace '\\', '/'
+            $fsPath = $loc.ProviderPath
+            $p = $fsPath -replace '\\', '/'
             $encoded = [System.Uri]::EscapeUriString($p)
             $hostName = [System.Net.Dns]::GetHostName()
             $out += "${esc}]7;kitty-shell-cwd://${hostName}/${encoded}${bel}"
+
+            $title = $fsPath
+            if ($HOME -and $title.StartsWith($HOME, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $rest = $title.Substring($HOME.Length)
+                if ($rest -eq '' -or $rest.StartsWith('\') -or $rest.StartsWith('/')) {
+                    $title = '~' + ($rest -replace '\\', '/')
+                }
+            }
+            $out += "${esc}]2;${title}${bel}"
         }
     } catch {}
 
