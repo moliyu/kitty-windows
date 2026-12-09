@@ -65,12 +65,25 @@ def _win32_has_running_program(child: Any) -> bool:
         try:
             pe = PROCESSENTRY32W()
             pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            children_by_ppid: dict[int, list[tuple[int, str]]] = {}
             if k32.Process32FirstW(snap, ctypes.byref(pe)):
                 while True:
-                    if pe.th32ParentProcessID == pid and pe.szExeFile.lower() not in _WIN32_IGNORED_CHILDREN:
-                        return True
+                    children_by_ppid.setdefault(pe.th32ParentProcessID, []).append((pe.th32ProcessID, pe.szExeFile.lower()))
                     if not k32.Process32NextW(snap, ctypes.byref(pe)):
                         break
+            # Walk the descendant tree: nested idle shells (e.g. cmd.exe -> pwsh.exe)
+            # should still count as idle unless a non-shell program is running.
+            stack = [pid]
+            seen = {pid}
+            while stack:
+                cur = stack.pop()
+                for cpid, cname in children_by_ppid.get(cur, ()):
+                    if cpid in seen or cname in _WIN32_IGNORED_CHILDREN:
+                        continue
+                    seen.add(cpid)
+                    if cname not in _WIN32_IDLE_SHELLS:
+                        return True
+                    stack.append(cpid)
         finally:
             k32.CloseHandle(snap)
         return False

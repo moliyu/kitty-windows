@@ -207,12 +207,19 @@ shell_integration_dir = os.path.join(kitty_base_dir, 'shell-integration')
 fonts_dir = os.path.join(kitty_base_dir, 'fonts')
 shaders_dir = os.path.join(kitty_base_dir, 'shaders')
 if is_windows:
+    import shutil as _shutil
+
     _env_shell = os.environ.get('SHELL', '')
     if _env_shell and os.path.isfile(_env_shell):
         shell_path = _env_shell
     else:
-        shell_path = os.environ.get('COMSPEC') or 'cmd.exe'
-    del _env_shell
+        shell_path = (
+            _shutil.which('pwsh.exe')
+            or _shutil.which('powershell.exe')
+            or os.environ.get('COMSPEC')
+            or 'cmd.exe'
+        )
+    del _env_shell, _shutil
 else:
     try:
         shell_path = os.environ.get('SHELL') or pwd.getpwuid(os.geteuid()).pw_shell or '/bin/sh'

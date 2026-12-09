@@ -86,12 +86,20 @@ watch_child(void *data) {
         if (!GetExitCodeThread(monitor->writer, &writer_error)) result.error = GetLastError();
         else if (writer_error != ERROR_SUCCESS) result.error = writer_error;
     }
-    if (WaitForSingleObject(session->process, INFINITE) == WAIT_OBJECT_0 && GetExitCodeProcess(session->process, &result.exit_code)) {
+    result.close_requested = WaitForSingleObject(monitor->close_requested, 0) == WAIT_OBJECT_0;
+    if (result.close_requested) {
+        if (WaitForSingleObject(session->process, 1500) == WAIT_TIMEOUT) {
+            TerminateProcess(session->process, 1);
+            WaitForSingleObject(session->process, 2000);
+        }
+    } else {
+        WaitForSingleObject(session->process, INFINITE);
+    }
+    if (GetExitCodeProcess(session->process, &result.exit_code)) {
         result.exited = TRUE;
     } else if (!result.error) {
         result.error = GetLastError();
     }
-    result.close_requested = WaitForSingleObject(monitor->close_requested, 0) == WAIT_OBJECT_0;
     monitor->finished(monitor->data, result);
     return 0;
 }

@@ -6,6 +6,19 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.6] - 2026-12-10
+
+### Changed
+- **Default Windows Shell**: Changed default shell resolution order to `SHELL` → `pwsh.exe` (PowerShell 7) → `powershell.exe` (Windows PowerShell) → `COMSPEC` (`cmd.exe`), enabling PowerShell shell integration (`OSC 7` / `OSC 133`) out of the box.
+
+### Fixed
+- **Unified `~/.config/kitty` config directory**: Fixed `kitty/constants.py` so `kitty.exe` resolves `KITTY_CONFIG_DIRECTORY` → `$XDG_CONFIG_HOME/kitty` → `~/.config/kitty` on Windows, matching Linux and `kitten.exe` (previously fell back to a temporary directory).
+- **Nested idle shells & forced close reliability**:
+  - Updated `_win32_has_running_program()` in `kitty/window.py` to walk the descendant process tree so nested idle shells (e.g., running `pwsh` inside `cmd.exe`) close immediately when clicking `×`, while non-shell foreground programs still trigger the confirmation dialog.
+  - Added a 1.5s graceful-exit timeout with `TerminateProcess` fallback in `kitty/windows/conpty-monitor.c` on `close_requested`, preventing window teardown from ever hanging on stubborn child processes.
+
+---
+
 ## [v0.51.1.5] - 2026-12-10
 
 ### Fixed
