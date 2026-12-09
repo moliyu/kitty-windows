@@ -3,7 +3,7 @@
 [![Windows Build & Release](https://github.com/moliyu/kitty-windows/actions/workflows/windows-release.yml/badge.svg)](https://github.com/moliyu/kitty-windows/actions/workflows/windows-release.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md) | [Changelog](CHANGELOG.md)
 
 Native **Windows 11 (x86_64)** port of [kitty](https://github.com/kovidgoyal/kitty) — the fast, feature-rich, GPU-accelerated terminal emulator.
 

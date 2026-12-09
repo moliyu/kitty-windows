@@ -3,7 +3,7 @@
 [![Windows Build & Release](https://github.com/moliyu/kitty-windows/actions/workflows/windows-release.yml/badge.svg)](https://github.com/moliyu/kitty-windows/actions/workflows/windows-release.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 | [更新日志](CHANGELOG.md)
 
 [kitty](https://github.com/kovidgoyal/kitty) 终端模拟器的原生 **Windows 11 (x86_64)** 移植版 —— 高性能、功能丰富、基于 GPU 加速的现代终端。
 

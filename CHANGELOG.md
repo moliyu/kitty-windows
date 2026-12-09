@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to **kitty-windows** are documented in this file.
+
+Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1.5` is Windows release #5 based on upstream `kovidgoyal/kitty` `0.51.1`).
+
+---
+
+## [v0.51.1.5] - 2026-12-10
+
+### Fixed
+- **Window close button unresponsive**:
+  - Fixed a Windows console TUI exit deadlock in `tools/tty/tty_windows.go` (`ReadWithTimeout`) where non-character `CONIN$` events (`FOCUS_EVENT`, `WINDOW_BUFFER_SIZE_EVENT`, key-up) woke `WaitForSingleObject` and caused `ReadFile` to block indefinitely on shutdown. This unblocks `kitten.exe ask` confirmation dialogs and all interactive Go kittens on exit.
+  - Fixed idle shell close detection in `kitty/window.py` (`_win32_has_running_program`): idle `cmd.exe` / `powershell.exe` / `pwsh.exe` windows with no active child processes now close immediately when clicking `×`, while shells running foreground commands show the native `kitten ask` confirmation dialog.
+
+---
+
+## [v0.51.1.4] - 2026-12-10
+
+### Fixed
+- **Extra `kitten.exe` console windows on launch**: Passed `CREATE_NO_WINDOW` to background helper subprocesses (`kitten.exe __atexit__`, `kitten.exe __watch_conf__`, `kitten.exe __convert_image__`, update check, and `open_cmd`), eliminating stray console windows when launching `kitty.exe` from Explorer or Start Menu.
+- **README on GitHub**: Removed upstream `README.asciidoc` so GitHub renders `README.md` directly.
+
+---
+
+## [v0.51.1.3] - 2026-12-10
+
+### Fixed
+- **Single-window native GUI launcher**: Linked `kitty.exe` with `-mwindows` (Windows GUI subsystem) and added `attach_parent_console_if_needed()` so double-clicking `kitty.exe` opens only the native kitty window without spawning an extra Windows Terminal / console window, while CLI flags (`--version`, `--help`) still print cleanly in terminals and scripts.
+- **OpenConsole `CSI 1 t` noise**: Quietly ignore XTWINOPS `CSI 1 t` / `CSI 2 t` emitted by OpenConsole ConPTY.
+
+### Added
+- **4-part release versioning (`v0.51.1.x`)**: Automatically injects version from Git tags into the Inno Setup installer (`AppVersion`) and publishes `SHA256SUMS.txt` with every release.
+- **Scoop bucket manifest (`bucket/kitty-windows.json`)**: Supports one-line installation and updates via Scoop without SmartScreen browser download warnings.
+- **Code signing & privacy policy (`SIGNING.md`)**: Published policy prepared for SignPath Foundation open-source code signing.
+
+---
+
+## [v0.51.1-win2] - 2026-12-09
+
+### Added
+- **Native Windows ports of remaining kittens**:
+  - `kitten transfer` (using Win32 `GetDiskFreeSpaceEx` and `GetFileInformationByHandle`)
+  - `kitten dnd` (using Win32 file identity & `CreationTime`)
+  - `kitten ssh` & `kitten remote-file` (auto-detects Git for Windows / MSYS2 `ssh.exe` for full `ControlMaster` connection sharing, and gracefully falls back to per-session connections on Microsoft's `System32\OpenSSH\ssh.exe`)
+- **Modern `OpenConsole 1.25` ConPTY**: Bundled Microsoft `conpty.dll` + `OpenConsole.exe` (`1.25.261109001`) with `PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES` enabled and automatic fallback to `kernel32.dll`.
+- **WSL Direct-PTY Bridge (`kitty-wsl-bridge`)**: Static Linux ELF bridge automatically used for interactive `wsl.exe` sessions, bypassing ConPTY for 100% raw byte passthrough (`icat` graphics, Kitty Keyboard Protocol, and `SIGWINCH` resize).
+
+---
+
+## [v0.51.1-win1] - 2026-12-09
+
+### Added
+- Initial native **Windows 11 (`x86_64`)** release of `kitty 0.51.1`:
+  - Win32 native GLFW backend (`glfw-win32.pyd`) with Per-Monitor DPI v2, Windows 11 dark titlebar, Acrylic backdrop blur, RGBA `HICON` icons & cursors, drag-and-drop, UTF-16 & `image/png` clipboard, and CJK IME cursor tracking.
+  - Vulkan 1.4 rendering (`vulkan.pyd`) with all 41 built-in `.slang` shaders compiled to SPIR-V 1.6.
+  - Native DirectWrite font discovery (`DWrite.dll`, zero `libfontconfig` dependency) + bundled Symbols Nerd Font.
+  - Windows ConPTY integration + automatic PowerShell shell integration (`OSC 7` / `OSC 133`).
+  - Standalone `kitty.exe`, native Go `kitten.exe`, TCP remote control (`kitten @`), Windows 11 Toast notifications, Portable ZIP, and Inno Setup installer.
