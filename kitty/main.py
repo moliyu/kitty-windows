@@ -544,6 +544,11 @@ def expand_listen_on(listen_on: str, from_config_file: bool, env: dict[str, str]
         if not path.startswith('@'):
             if path.startswith('~'):
                 listen_on = f'unix:{os.path.expanduser(path)}'
+            elif is_windows and (path.startswith('/tmp/') or path == '/tmp') and not os.path.isdir('/tmp'):
+                import tempfile
+
+                rel = path[len('/tmp/') :] if path.startswith('/tmp/') else ''
+                listen_on = f'unix:{os.path.join(tempfile.gettempdir(), rel)}'
             elif not os.path.isabs(path):
                 import tempfile
 

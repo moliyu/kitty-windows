@@ -44,7 +44,7 @@
 | **新版 `OpenConsole` ConPTY + WSL 直连 PTY** | ✅ | 内置微软官方新版 `conpty.dll` + `OpenConsole.exe`（`1.25`，支持 Unicode 字素簇宽度与现代 VT 透传，缺失时自动回退系统 `kernel32.dll`）；针对交互式 `wsl.exe` 会话新增 **WSL Direct-PTY 桥接（`kitty-wsl-bridge`）**，彻底绕过 ConPTY 直连 Linux `/dev/ptmx`，支持 `icat` 图形协议、Kitty 键盘协议与 `SIGWINCH` 缩放 100% 原样透传（设 `KITTY_WSL_BRIDGE=0` 可切回 ConPTY） |
 | **PowerShell Shell 集成** | ✅ | 自动注入 `shell-integration/powershell/kitty.ps1`，支持 `OSC 7` 工作目录同步与 `OSC 133` 提示符标记（智能关闭确认、提示符跳转等） |
 | **原生启动器与 Go `kitten.exe`** | ✅ | 独立 `kitty.exe` + 原生 Go `kitten.exe`（基于 Win32 Console VT 原始模式与 Windows TUI 事件循环）；**全部适用于 Windows 的内置 kitten 均已支持**：`ask`、`icat`、`diff`、`themes`、`clipboard`、`hints`、`unicode-input`、`choose-files`、`choose-app`、`hyperlinked-grep`、`notify`、`show-key`、`resize-window`、`broadcast`、`command-palette`、`query-terminal`、`edit-in-kitty`、`transfer`、`dnd`、`ssh`、`remote-file`、`__atexit__`、`@` |
-| **远程控制（`kitten @`）** | ✅ | 基于主线程非阻塞 `selectors` 的 TCP 远程控制服务端（`--listen-on tcp:127.0.0.1:0` / `tcp6:...`），与 `kitten.exe @`（`ls`、`set-window-title`、`launch`、`set-colors` 等）全链路打通 |
+| **远程控制（`kitten @`）** | ✅ | 基于主线程非阻塞 `selectors` 的 TCP（`--listen-on tcp:127.0.0.1:0`）与 **Windows 原生 `AF_UNIX` 套接字**（`--listen-on unix:/tmp/kitty`，自动映射至 `%TEMP%`）远程控制服务端，与 `kitten.exe @`（`ls`、`set-window-title`、`launch`、`set-colors` 等）全链路打通 |
 | **系统通知** | ✅ | 原生 Windows 11 Toast 桌面通知（支持 `OSC 9` / `OSC 99`） |
 | **CI/CD 与自动打包发布** | ✅ | GitHub Actions 自动编译 + 118 项 Python 核心测试与 Go 测试 + 自动打包便携版 ZIP 与 Inno Setup 安装包 |
 
@@ -56,7 +56,7 @@
 | --- | :---: | --- |
 | **系统自带 OpenSSH 的 `ControlMaster` 复用** | ⚠️ | `kitten ssh` 与 `kitten remote-file` 会自动探测 `ssh.exe` 能力：使用 Git for Windows / MSYS2 的 `ssh.exe` 时自动启用完整 `ControlMaster` 连接复用；使用系统自带 `System32\OpenSSH\ssh.exe` 时自动优雅降级为单连接模式 |
 | **`kitten desktop-ui`** | ➖ | 仅用于 Linux XDG Desktop Portal（D-Bus），Windows 无需此组件 |
-| **单实例模式（`-1`）与 Unix Socket** | 🚧 | `--single-instance` 多窗口复用及 `unix:` / Windows 命名管道监听暂未实现（远程控制请使用 `--listen-on tcp:127.0.0.1:0`） |
+| **单实例模式（`-1`）** | 🚧 | `--single-instance` 多窗口复用暂未实现（远程控制已原生支持 `unix:` 套接字与 `tcp:`） |
 | **`cmd.exe` / Git Bash 的 Shell 集成** | 🚧 | `cmd.exe`、Git Bash、WSL 均可正常在 kitty 内运行，但自动 `OSC 7` / `OSC 133` 集成目前仅适配了 PowerShell |
 | **仅支持 Vulkan 渲染后端** | ⚠️ | 暂未提供 WGL / OpenGL 或纯软件渲染回退，需要支持 Vulkan 的显卡驱动 |
 | **桌面面板与全局下拉热键** | 🚧 | `kitten panel` 和 `kitten quick-access-terminal` 已编入 `kitten.exe`，但尚未接入 Win32 AppBar 与系统级 `RegisterHotKey` |

@@ -44,7 +44,7 @@ Grab the latest build from [GitHub Releases](https://github.com/moliyu/kitty-win
 | **Windows ConPTY (`OpenConsole`) & WSL Direct-PTY** | ✅ | Bundled Microsoft `conpty.dll` + `OpenConsole.exe` (`1.25`, grapheme-cluster width & modern VT passthrough) with automatic fallback to `kernel32.dll`; plus a native **WSL Direct-PTY bridge (`kitty-wsl-bridge`)** that bypasses ConPTY completely for interactive `wsl.exe` sessions (100% raw byte passthrough for `icat` graphics, Kitty Keyboard Protocol & `SIGWINCH` resize) |
 | **PowerShell Shell Integration** | ✅ | Automatic `OSC 7` working directory tracking & `OSC 133` prompt markers (`shell-integration/powershell/kitty.ps1`) for `pwsh` / `powershell.exe` |
 | **Native Launchers & `kitten.exe`** | ✅ | Standalone `kitty.exe` + native Go `kitten.exe` with Win32 Console VT raw mode & TUI loop; **all Windows-applicable kittens supported** (`ask`, `icat`, `diff`, `themes`, `clipboard`, `hints`, `unicode-input`, `choose-files`, `choose-app`, `hyperlinked-grep`, `notify`, `show-key`, `resize-window`, `broadcast`, `command-palette`, `query-terminal`, `edit-in-kitty`, `transfer`, `dnd`, `ssh`, `remote-file`, `__atexit__`, `@`) |
-| **Remote Control (`kitten @`)** | ✅ | Non-blocking TCP remote control server (`--listen-on tcp:127.0.0.1:0` / `tcp6:...`), verified end-to-end with `kitten.exe @ ls`, `set-window-title`, `launch`, `set-colors`, etc. |
+| **Remote Control (`kitten @`)** | ✅ | Non-blocking TCP (`--listen-on tcp:127.0.0.1:0` / `tcp6:...`) **and native Windows `AF_UNIX` sockets** (`--listen-on unix:/tmp/kitty`, auto-mapped to `%TEMP%`), verified end-to-end with `kitten.exe @ ls`, `set-window-title`, `launch`, `set-colors`, etc. |
 | **Desktop Notifications** | ✅ | Native Windows 11 Toast notifications (`OSC 9` / `OSC 99`) |
 | **CI/CD & Packaging** | ✅ | Automated GitHub Actions build + 118 Python & Go regression tests + Portable ZIP & Inno Setup installer |
 
@@ -56,7 +56,7 @@ Grab the latest build from [GitHub Releases](https://github.com/moliyu/kitty-win
 | --- | :---: | --- |
 | **SSH `ControlMaster` on Built-in Windows OpenSSH** | ⚠️ | `kitten ssh` and `kitten remote-file` auto-detect `ssh.exe` capabilities: full `ControlMaster` connection sharing works with Git for Windows / MSYS2 `ssh.exe`; Microsoft's `System32\OpenSSH\ssh.exe` lacks `ControlMaster` (`SCM_RIGHTS`), so `share_connections` gracefully falls back to per-session connections |
 | **`kitten desktop-ui`** | ➖ | Linux XDG Desktop Portal (D-Bus) only — not applicable to Windows |
-| **Single-Instance Mode (`-1`) & Unix Sockets** | 🚧 | `--single-instance` IPC and `unix:` / Windows Named Pipe remote control listeners are not yet implemented (use `--listen-on tcp:127.0.0.1:0` instead) |
+| **Single-Instance Mode (`-1`)** | 🚧 | `--single-instance` multi-window IPC is not yet implemented (remote control works over both `unix:` and `tcp:`) |
 | **Shell Integration for `cmd.exe` / Git Bash** | 🚧 | `cmd.exe`, Git Bash, and WSL run fine inside kitty, but automatic `OSC 7` / `OSC 133` injection is currently implemented for PowerShell only |
 | **Vulkan-only GPU Backend** | ⚠️ | No WGL / OpenGL / software rendering fallback yet; requires a GPU/driver with Vulkan support |
 | **Desktop Panel & Quick-Access Hotkey** | 🚧 | `kitten panel` and `kitten quick-access-terminal` are compiled into `kitten.exe`, but Win32 AppBar / global `RegisterHotKey` integration is not yet wired |

@@ -6,6 +6,16 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.7] - 2026-12-10
+
+### Added
+- **Native Windows `AF_UNIX` socket remote control**: Implemented `_Win32UnixSocket` over `ws2_32.dll` in `kitty/windows/remote_control.py`, enabling `listen_on unix:...` and `kitten @ --to=unix:...` natively on Windows 10/11 without needing `socket.AF_UNIX` in MSYS2 Python. POSIX `/tmp/...` paths (such as `listen_on unix:/tmp/kitty` from macOS/Linux configs) are automatically mapped to `%TEMP%` and cleaned up on exit.
+
+### Fixed
+- **`show_error` popup under Windows ConPTY**: Passed the error JSON payload via `KITTY_SHOW_ERROR_FILE` in `kitty/boss.py` and `tools/cmd/show_error/main.go`, fixing `"Input data for this kitten must be piped as JSON to STDIN"` when displaying startup or config error popups.
+
+---
+
 ## [v0.51.1.6] - 2026-12-10
 
 ### Changed
