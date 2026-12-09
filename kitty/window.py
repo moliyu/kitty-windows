@@ -2022,7 +2022,13 @@ class Window:
 
             env = self.child.foreground_environ
             env['KITTY_CHILD_CMDLINE'] = ' '.join(map(shlex.quote, self.child.cmdline))
-            subprocess.Popen(cb, env=env, cwd=self.child.foreground_cwd, preexec_fn=clear_handled_signals)
+            subprocess.Popen(
+                cb,
+                env=env,
+                cwd=self.child.foreground_cwd,
+                preexec_fn=None if os.name == 'nt' else clear_handled_signals,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
         # Mark as needing attention unless the user is looking at this window,
         # which requires both that it be the active window and that its OS
         # window have keyboard focus. Attention is cleared when the window gains focus.

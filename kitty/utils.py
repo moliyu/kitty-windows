@@ -244,7 +244,12 @@ def command_for_open(program: str | list[str] = 'default') -> list[str]:
 
         program = to_cmdline(program)
     if program == ['default']:
-        cmd = ['open'] if is_macos else ['xdg-open']
+        if is_macos:
+            cmd = ['open']
+        elif os.name == 'nt':
+            cmd = ['cmd.exe', '/c', 'start', '']
+        else:
+            cmd = ['xdg-open']
     else:
         cmd = program
     return cmd
@@ -583,11 +588,14 @@ def get_editor_from_env_vars(opts: Options | None = None) -> list[str]:
         shell_env = read_shell_environment(opts)
         editor = get_editor_from_env(shell_env)
 
-    for ans in (editor, 'vim', 'nvim', 'vi', 'emacs', 'hx', 'kak', 'micro', 'nano', 'vis'):
+    candidates = (editor, 'vim', 'nvim', 'vi', 'emacs', 'hx', 'kak', 'micro', 'nano', 'vis')
+    if os.name == 'nt':
+        candidates = (editor, 'nvim', 'vim', 'code', 'hx', 'micro', 'nano', 'notepad.exe')
+    for ans in candidates:
         if ans and which(next(shlex_split(ans)), only_system=True):
             break
     else:
-        ans = 'vim'
+        ans = 'notepad.exe' if os.name == 'nt' else 'vim'
     return list(shlex_split(ans))
 
 
@@ -853,6 +861,8 @@ def is_same_executable(a: str, b: str) -> bool:
 
 @lru_cache(4)
 def read_resolved_shell_environment(shell: tuple[str, ...]) -> MappingProxyType[str, str]:
+    if os.name == 'nt':
+        return MappingProxyType(dict(os.environ))
     import subprocess
 
     cmdline = list(shell)

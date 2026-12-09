@@ -6,6 +6,19 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.8] - 2026-12-10
+
+### Added
+- **Theme-matched Windows 11 titlebar color**: Updated `kitty/glfw.c` to apply `DWMWA_CAPTION_COLOR` and `DWMWA_USE_IMMERSIVE_DARK_MODE` from kitty's active window `background` color, so the titlebar seamlessly matches dark and light themes (e.g., Catppuccin Mocha `#1e1e2e`) regardless of Windows system theme.
+
+### Fixed
+- **PowerShell tab/window title (`OSC 2`)**: Updated `shell-integration/powershell/kitty.ps1` to emit `OSC 2` with the current working directory (abbreviating `$HOME` to `~`, matching macOS/Linux kitty), replacing Windows ConPTY's long `Administrator: C:\Program Files\...\pwsh.exe` title in tabs and capsules.
+- **Clickable URLs on Windows (`open_url`)**: Updated `command_for_open()` in `kitty/utils.py` to use `cmd.exe /c start ""` instead of Linux `xdg-open`.
+- **Edit config shortcut (`Ctrl+Shift+F2`) on Windows**: Fixed `read_resolved_shell_environment()` (`os.openpty` crash on Windows) and added `code` / `notepad.exe` to Windows fallback editors in `get_editor_from_env_vars()`.
+- **`command_on_bell` on Windows**: Guarded `preexec_fn` and added `CREATE_NO_WINDOW` in `kitty/window.py`.
+
+---
+
 ## [v0.51.1.7] - 2026-12-10
 
 ### Added

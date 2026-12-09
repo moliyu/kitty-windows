@@ -2166,6 +2166,8 @@ init_window_chrome_state(WindowChromeState *s, color_type active_window_bg, floa
     }
     s->macos_colorspace = OPT(macos_colorspace);
     s->resizable = OPT(macos_window_resizable);
+#elif defined(_WIN32)
+    s->color = active_window_bg;
 #else
     if (global_state.is_wayland) { SET_TCOL(OPT(wayland_titlebar_color)); }
 #endif
@@ -2202,6 +2204,32 @@ apply_window_chrome_state(GLFWwindow *w, WindowChromeState new_state, int width,
         glfwSetWindowSize(w, width, height);
     }
     glfwSetWindowBlur(w, new_state.background_blur);
+#ifdef _WIN32
+    if (glfwGetWin32Window) {
+        void *hwnd = glfwGetWin32Window(w);
+        if (hwnd) {
+            typedef long (__stdcall *pfn_DwmSetWindowAttribute)(void *, uint32_t, const void *, uint32_t);
+            extern void *__stdcall LoadLibraryA(const char *);
+            extern void *__stdcall GetProcAddress(void *, const char *);
+            static pfn_DwmSetWindowAttribute dwm_set_attr = NULL;
+            static bool dwm_checked = false;
+            if (!dwm_checked) {
+                dwm_checked = true;
+                void *dwm = LoadLibraryA("dwmapi.dll");
+                if (dwm) dwm_set_attr = (pfn_DwmSetWindowAttribute)GetProcAddress(dwm, "DwmSetWindowAttribute");
+            }
+            if (dwm_set_attr) {
+                uint32_t r = (new_state.color >> 16) & 0xffu;
+                uint32_t g = (new_state.color >> 8) & 0xffu;
+                uint32_t b = new_state.color & 0xffu;
+                int32_t use_dark = (299u * r + 587u * g + 114u * b) < 128000u ? 1 : 0;
+                uint32_t caption_color = (b << 16) | (g << 8) | r;
+                dwm_set_attr(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &use_dark, sizeof(use_dark));
+                dwm_set_attr(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption_color, sizeof(caption_color));
+            }
+        }
+    }
+#endif
     if (global_state.is_wayland) {
         if (glfwWaylandSetTitlebarColor) glfwWaylandSetTitlebarColor(w, new_state.color, new_state.use_system_color);
     }
