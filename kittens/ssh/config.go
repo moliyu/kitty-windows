@@ -1,5 +1,3 @@
-//go:build !windows
-
 // License: GPLv3 Copyright: 2023, Kovid Goyal, <kovid at kovidgoyal.net>
 
 package ssh
@@ -13,7 +11,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/kovidgoyal/kitty/tools/config"
 	"github.com/kovidgoyal/kitty/tools/utils"
@@ -21,7 +18,6 @@ import (
 	"github.com/kovidgoyal/kitty/tools/utils/shlex"
 
 	"github.com/bmatcuk/doublestar/v4"
-	"golang.org/x/sys/unix"
 )
 
 var _ = fmt.Print
@@ -188,12 +184,11 @@ func resolve_file_spec(spec string, is_glob bool) ([]string, error) {
 		}
 		return files, nil
 	}
-	err := unix.Access(ans, unix.R_OK)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+	if !utils.IsPathReadable(ans) {
+		if _, err := os.Stat(ans); errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%s does not exist", spec)
 		}
-		return nil, fmt.Errorf("Cannot read from: %s with error: %w", spec, err)
+		return nil, fmt.Errorf("Cannot read from: %s", spec)
 	}
 	return []string{ans}, nil
 }
@@ -281,27 +276,26 @@ func excluded(pattern, path string) bool {
 }
 
 func get_file_data(callback func(h *tar.Header, data []byte) error, seen map[file_unique_id]string, local_path, arcname string, exclude_patterns []string) error {
-	var s unix.Stat_t
-	if err := unix.Lstat(local_path, &s); err != nil {
+	s, err := tar_lstat(local_path)
+	if err != nil {
 		return err
 	}
-	cb := func(h *tar.Header, data []byte, arcname string, st *unix.Stat_t) error {
+	cb := func(h *tar.Header, data []byte, arcname string, st *tar_file_stat) error {
 		h.Name = arcname
 		if h.Typeflag == tar.TypeDir {
 			h.Name = strings.TrimRight(h.Name, "/") + "/"
 		}
 		h.Size = int64(len(data))
-		h.Mode = int64(st.Mode & 0777) // discard the setuid, setgid and sticky bits
-		h.ModTime = time.Unix(st.Mtim.Unix())
-		h.AccessTime = time.Unix(st.Atim.Unix())
-		h.ChangeTime = time.Unix(st.Ctim.Unix())
+		h.Mode = st.perm // discard the setuid, setgid and sticky bits
+		h.ModTime = st.mtime
+		h.AccessTime = st.atime
+		h.ChangeTime = st.ctime
 		h.Format = tar.FormatPAX
 		return callback(h, data)
 	}
 	// we only copy regular files, directories and symlinks
-	switch s.Mode & unix.S_IFMT {
-	case unix.S_IFBLK, unix.S_IFIFO, unix.S_IFCHR, unix.S_IFSOCK: // ignored
-	case unix.S_IFLNK: // symlink
+	switch {
+	case s.is_symlink: // symlink
 		target, err := os.Readlink(local_path)
 		if err != nil {
 			return err
@@ -313,7 +307,7 @@ func get_file_data(callback func(h *tar.Header, data []byte) error, seen map[fil
 		if err != nil {
 			return err
 		}
-	case unix.S_IFDIR: // directory
+	case s.is_dir: // directory
 		local_path = filepath.Clean(local_path)
 		type entry struct {
 			path, arcname string
@@ -326,8 +320,10 @@ func get_file_data(callback func(h *tar.Header, data []byte) error, seen map[fil
 			// may have been replaced since its parent was read
 			ds := s
 			if x.path != local_path {
-				if err := unix.Lstat(x.path, &ds); err != nil || ds.Mode&unix.S_IFMT != unix.S_IFDIR {
+				if d, err := tar_lstat(x.path); err != nil || !d.is_dir {
 					continue
+				} else {
+					ds = d
 				}
 			}
 			entries, err := os.ReadDir(x.path)
@@ -364,8 +360,8 @@ func get_file_data(callback func(h *tar.Header, data []byte) error, seen map[fil
 				}
 			}
 		}
-	case unix.S_IFREG: // Regular file
-		fid := file_unique_id{dev: uint64(s.Dev), inode: uint64(s.Ino)}
+	case s.is_regular: // Regular file
+		fid := file_unique_id{dev: s.dev, inode: s.ino}
 		if prev, ok := seen[fid]; ok { // Hard link
 			return cb(&tar.Header{Typeflag: tar.TypeLink, Linkname: prev}, nil, arcname, &s)
 		}

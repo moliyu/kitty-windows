@@ -1,6 +1,6 @@
 // License: GPLv3 Copyright: 2026, Kovid Goyal, <kovid at kovidgoyal.net>
 
-//go:build !linux && !windows
+//go:build !linux
 
 package remote_file
 

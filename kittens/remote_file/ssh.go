@@ -1,5 +1,3 @@
-//go:build !windows
-
 // License: GPLv3 Copyright: 2026, Kovid Goyal, <kovid at kovidgoyal.net>
 
 package remote_file
@@ -72,9 +70,9 @@ func (c *SSHConnectionData) cmd_prefix() []string {
 	if c.IsSSHKitten {
 		return append([]string{}, c.SSHKittenCmdline...)
 	}
-	ans := []string{
-		c.Binary, "-o", fmt.Sprintf("ControlPath=~/.ssh/kitty-rf-%d-%%C", os.Getpid()),
-		"-o", "TCPKeepAlive=yes", "-o", "ControlPersist=yes",
+	ans := []string{c.Binary, "-o", "TCPKeepAlive=yes"}
+	if ssh_supports_control_master(c.Binary) {
+		ans = append(ans, "-o", fmt.Sprintf("ControlPath=~/.ssh/kitty-rf-%d-%%C", os.Getpid()), "-o", "ControlPersist=yes")
 	}
 	if c.Port > 0 {
 		ans = append(ans, "-p", fmt.Sprint(c.Port))

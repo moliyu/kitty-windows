@@ -1010,7 +1010,7 @@ def main(args: list[str] = sys.argv) -> None:
     make_simdstring()
     make_vt_sources()
     import glob as _glob
-    for posix_pkg in ('kittens/ssh', 'kittens/desktop_ui', 'kittens/remote_file'):
+    for posix_pkg in ('kittens/desktop_ui',):
         for gen_path in _glob.glob(os.path.join(posix_pkg, '*_generated.go')):
             with open(gen_path, encoding='utf-8') as gf:
                 content = gf.read()

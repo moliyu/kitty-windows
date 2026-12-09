@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build linux
 
 // License: GPLv3 Copyright: 2026, Kovid Goyal, <kovid at kovidgoyal.net>
 

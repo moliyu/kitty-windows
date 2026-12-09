@@ -1,5 +1,3 @@
-//go:build !windows
-
 // License: GPLv3 Copyright: 2026, Kovid Goyal, <kovid at kovidgoyal.net>
 
 package remote_file
@@ -17,13 +15,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/kovidgoyal/kitty/tools/utils"
 	"github.com/kovidgoyal/kitty/tools/utils/shlex"
-
-	"golang.org/x/sys/unix"
 )
 
 type ControlMaster struct {
@@ -51,7 +46,7 @@ func (m *ControlMaster) check_call(argv []string) error {
 }
 
 func (m *ControlMaster) Start() (err error) {
-	if !m.conn.IsSSHKitten {
+	if !m.conn.IsSSHKitten && ssh_supports_control_master(m.conn.Binary) {
 		if err = m.check_call(append(m.conn.cmd_prefix(), "-o", "ControlMaster=auto", "-fN", m.conn.Hostname)); err != nil {
 			return err
 		}
@@ -69,7 +64,7 @@ func (m *ControlMaster) Start() (err error) {
 }
 
 func (m *ControlMaster) Close() {
-	if !m.conn.IsSSHKitten {
+	if !m.conn.IsSSHKitten && ssh_supports_control_master(m.conn.Binary) {
 		argv := append(m.conn.batch_cmd_prefix(), "-O", "exit", m.conn.Hostname)
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
@@ -81,7 +76,7 @@ func (m *ControlMaster) Close() {
 }
 
 func (m *ControlMaster) IsAlive() bool {
-	if m.conn.IsSSHKitten {
+	if m.conn.IsSSHKitten || !ssh_supports_control_master(m.conn.Binary) {
 		return true
 	}
 	argv := append(m.conn.batch_cmd_prefix(), "-O", "check", m.conn.Hostname)
@@ -106,7 +101,7 @@ func create_staging_file(dest string) (*os.File, error) {
 // cleanup, before re-raising the signal. The returned function cancels this.
 func remove_on_signal(path string) (cancel func()) {
 	var sigs []os.Signal
-	for _, sig := range []os.Signal{unix.SIGINT, unix.SIGTERM, unix.SIGHUP} {
+	for _, sig := range cleanup_signals() {
 		if !signal.Ignored(sig) {
 			sigs = append(sigs, sig)
 		}
@@ -122,7 +117,7 @@ func remove_on_signal(path string) (cancel func()) {
 				fmt.Fprintln(os.Stderr, "Failed to remove partial download:", err)
 			}
 			signal.Reset(sig)
-			if err := unix.Kill(os.Getpid(), sig.(syscall.Signal)); err != nil {
+			if err := reraise_signal(sig); err != nil {
 				fmt.Fprintln(os.Stderr, "Failed to re-raise signal:", err)
 				os.Exit(1)
 			}
@@ -134,26 +129,6 @@ func remove_on_signal(path string) (cancel func()) {
 		close(done)
 		<-finished
 	}
-}
-
-// can_replace reports whether existing can be replaced by renaming staged, a
-// new file in the same directory, over it without losing anything: its inode
-// identity (hard links), ownership, extended attributes, ACLs and file flags.
-func can_replace(existing, staged *os.File) (bool, error) {
-	est, err := existing.Stat()
-	if err != nil {
-		return false, err
-	}
-	sst, err := staged.Stat()
-	if err != nil {
-		return false, err
-	}
-	e, eok := est.Sys().(*syscall.Stat_t)
-	s, sok := sst.Sys().(*syscall.Stat_t)
-	if !est.Mode().IsRegular() || !eok || !sok || e.Nlink != 1 || e.Uid != s.Uid || e.Gid != s.Gid {
-		return false, nil
-	}
-	return preserved_by_replacing(existing, staged)
 }
 
 // failure_recorder records the first error from writing to w, as exec.Cmd
@@ -189,25 +164,12 @@ func (m *ControlMaster) Download() (err error) {
 	if err != nil {
 		return err
 	}
-	// Open an existing destination before downloading so that permission
-	// problems are reported up front. O_NONBLOCK prevents hanging on a FIFO
-	// that has no reader. The destination is not truncated until later.
-	out, err := os.OpenFile(dest, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-	switch {
-	case err == nil:
+	out, err := open_existing_dest(dest)
+	if err != nil {
+		return err
+	}
+	if out != nil {
 		defer out.Close()
-		// Writes to a FIFO or device should block, as before.
-		if err = unix.SetNonblock(int(out.Fd()), false); err != nil {
-			return err
-		}
-	case errors.Is(err, syscall.ENXIO):
-		// Also returned for sockets and missing devices.
-		if st, serr := os.Stat(dest); serr == nil && st.Mode()&fs.ModeNamedPipe != 0 {
-			return fmt.Errorf("%s is a FIFO with no process reading from it", dest)
-		}
-		return err
-	case !errors.Is(err, fs.ErrNotExist):
-		return err
 	}
 	// staged_path is the name of the staging file while it exists on disk.
 	var staged_path string

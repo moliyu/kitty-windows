@@ -1,5 +1,3 @@
-//go:build !windows
-
 // License: GPLv3 Copyright: 2023, Kovid Goyal, <kovid at kovidgoyal.net>
 
 package ssh
@@ -26,11 +24,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/emmansun/base64"
-	"golang.org/x/sys/unix"
 
 	shm "github.com/kovidgoyal/go-shm/v2"
 	"github.com/kovidgoyal/kitty"
@@ -76,17 +72,7 @@ func get_destination(hostname string) (username, hostname_for_match string) {
 }
 
 func read_data_from_shared_memory(shm_name string) ([]byte, error) {
-	data, err := shm.ReadWithSizeAndUnlink(shm_name, func(s fs.FileInfo) error {
-		if stat, ok := s.Sys().(syscall.Stat_t); ok {
-			if os.Getuid() != int(stat.Uid) || os.Getgid() != int(stat.Gid) {
-				return fmt.Errorf("Incorrect owner on SHM file")
-			}
-		}
-		if s.Mode().Perm() != 0o600 {
-			return fmt.Errorf("Incorrect permissions on SHM file")
-		}
-		return nil
-	})
+	data, err := shm.ReadWithSizeAndUnlink(shm_name, check_shm_owner)
 	return data, err
 }
 
@@ -748,7 +734,10 @@ func run_ssh(ssh_args, server_args, found_extra_args []string, ssh_config_channe
 		if err != nil {
 			return 1, fmt.Errorf("Could not parse delegate command: %#v with error: %w", host_opts.Delegate, err)
 		}
-		return 1, unix.Exec(utils.FindExe(delegate_cmd[0]), utils.Concat(delegate_cmd, ssh_args, server_args), os.Environ())
+		return 1, utils.ExecProcess(utils.FindExe(delegate_cmd[0]), utils.Concat(delegate_cmd, ssh_args, server_args), os.Environ())
+	}
+	if host_opts.Share_connections && !ssh_supports_control_master(SSHExe()) {
+		host_opts.Share_connections = false
 	}
 	master_is_alive, master_checked := false, false
 	var control_master_args []string
@@ -902,7 +891,7 @@ func run_ssh(ssh_args, server_args, found_extra_args []string, ssh_config_channe
 		restore_escape_codes += "\x1b[#Q"
 	}
 	sigs := make(chan os.Signal, 8)
-	signal.Notify(sigs, unix.SIGINT, unix.SIGTERM)
+	notify_ssh_signals(sigs)
 	cleaned_up := false
 	cleanup := func() {
 		if !cleaned_up {
@@ -915,7 +904,7 @@ func run_ssh(ssh_args, server_args, found_extra_args []string, ssh_config_channe
 	defer cleanup()
 	// Receive ssh config
 	cd.ssh_config = <-ssh_config_channel
-	var pre_launch_termios unix.Termios
+	var pre_launch_termios tty.Termios
 	if err = term.Tcgetattr(&pre_launch_termios); err != nil {
 		return 1, fmt.Errorf("Failed to get terminal attributes with error: %w", err)
 	}
@@ -977,7 +966,7 @@ func run_ssh(ssh_args, server_args, found_extra_args []string, ssh_config_channe
 			} else {
 				// The session is stuck waiting on the same dead connection,
 				// so it has not produced any output yet and is safe to kill
-				_ = c.Process.Signal(unix.SIGTERM)
+				signal_terminate(c.Process)
 				select {
 				case <-session_done:
 				case <-time.After(time.Second):
@@ -1013,7 +1002,7 @@ func run_ssh(ssh_args, server_args, found_extra_args []string, ssh_config_channe
 		if exit_err, ok := errors.AsType[*exec.ExitError](err); ok {
 			if state := exit_err.ProcessState.String(); state == "signal: interrupt" {
 				cleanup()
-				_ = unix.Kill(os.Getpid(), unix.SIGINT)
+				reraise_sigint()
 				// Give the signal time to be delivered
 				time.Sleep(20 * time.Millisecond)
 			}
@@ -1042,12 +1031,12 @@ func main(cmd *cli.Command, o *Options, args []string) (rc int, err error) {
 			if invargs.Msg != "" {
 				fmt.Fprintln(os.Stderr, invargs.Msg)
 			}
-			return 1, unix.Exec(SSHExe(), []string{"ssh"}, os.Environ())
+			return 1, utils.ExecProcess(SSHExe(), []string{"ssh"}, os.Environ())
 		}
 		return 1, err
 	}
 	if passthrough {
-		return 1, unix.Exec(SSHExe(), utils.Concat([]string{"ssh"}, ssh_args, server_args), os.Environ())
+		return 1, utils.ExecProcess(SSHExe(), utils.Concat([]string{"ssh"}, ssh_args, server_args), os.Environ())
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
