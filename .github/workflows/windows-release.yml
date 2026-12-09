@@ -121,9 +121,22 @@ jobs:
           Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
           .\dist\kitty-windows\kitty.exe --version
           .\dist\kitty-windows\kitten.exe --version
+          $refName = "${{ github.ref_name }}"
+          if ($refName -match '^v([0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?)$') {
+            $appVersion = $Matches[1]
+          } else {
+            $appVersion = "0.51.1.0"
+          }
+          Write-Host "Packaging AppVersion=$appVersion"
           Compress-Archive -Path .\dist\kitty-windows\* -DestinationPath .\dist\kitty-windows-x86_64.zip -Force
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" kitty\windows\installer.iss
-          Get-Item .\dist\kitty-windows-x86_64.zip, .\dist\kitty-windows-x86_64-setup.exe | Select-Object Name, Length
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$appVersion" kitty\windows\installer.iss
+          $files = @("dist\kitty-windows-x86_64.zip", "dist\kitty-windows-x86_64-setup.exe")
+          $sums = foreach ($f in $files) {
+            $h = (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant()
+            "$h  $(Split-Path -Leaf $f)"
+          }
+          $sums | Set-Content -Encoding ascii dist\SHA256SUMS.txt
+          Get-Item .\dist\kitty-windows-x86_64.zip, .\dist\kitty-windows-x86_64-setup.exe, .\dist\SHA256SUMS.txt | Select-Object Name, Length
 
       - name: Upload portable ZIP and Windows Installer artifacts
         uses: actions/upload-artifact@v4
@@ -132,6 +145,7 @@ jobs:
           path: |
             dist/kitty-windows-x86_64.zip
             dist/kitty-windows-x86_64-setup.exe
+            dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -140,4 +154,5 @@ jobs:
           files: |
             dist/kitty-windows-x86_64.zip
             dist/kitty-windows-x86_64-setup.exe
+            dist/SHA256SUMS.txt
           generate_release_notes: true

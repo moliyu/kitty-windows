@@ -23,8 +23,13 @@ Grab the latest build from [GitHub Releases](https://github.com/moliyu/kitty-win
 2. **Portable ZIP**: `kitty-windows-x86_64.zip`
    - Self-contained (embedded Python 3.14 + runtime DLLs + SPIR-V shaders + Nerd Font)
    - Extract anywhere and run `kitty.exe` directly — no MSYS2, Python, or `mise` required
+3. **Scoop (No SmartScreen prompt)**:
+   ```powershell
+   scoop bucket add kitty-windows https://github.com/moliyu/kitty-windows
+   scoop install kitty-windows
+   ```
 
-> **Note on Windows SmartScreen**: Release binaries are currently unsigned. On first launch, Windows SmartScreen may show a warning — click **"More info" → "Run anyway"**.
+> **Note on Windows SmartScreen**: Release binaries are currently unsigned (see [SIGNING.md](SIGNING.md)). On first launch of a browser-downloaded installer, click **"More info" → "Run anyway"**, or install via Scoop above.
 
 ---
 

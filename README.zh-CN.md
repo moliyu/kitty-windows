@@ -23,8 +23,13 @@
 2. **绿色便携版**：`kitty-windows-x86_64.zip`
    - 完全自包含（内置精简 Python 3.14 运行时、所需 DLL、41 个 SPIR-V 着色器与 Symbols Nerd Font）
    - 解压到任意目录即可直接双击 `kitty.exe` 运行，无需安装 MSYS2、Python 或 `mise`
+3. **Scoop 安装（免 SmartScreen 拦截）**：
+   ```powershell
+   scoop bucket add kitty-windows https://github.com/moliyu/kitty-windows
+   scoop install kitty-windows
+   ```
 
-> **SmartScreen 提示说明**：当前发布包未购买商业代码签名证书，首次运行安装包或可执行文件时 Windows SmartScreen 可能会弹窗提示，点击 **「更多信息」→「仍要运行」** 即可。
+> **SmartScreen 提示说明**：当前发布包尚未接入代码签名（详见 [SIGNING.md](SIGNING.md)）。首次运行浏览器下载的安装包时，点击 **「更多信息」→「仍要运行」** 即可，或直接使用上方的 Scoop 安装。
 
 ---
 
