@@ -38,7 +38,7 @@
 | **原生 DirectWrite 字体引擎** | ✅ | 直接通过 `DWrite.dll` COM 接口发现系统字体，**彻底移除 `libfontconfig` 依赖**（默认等宽 `Cascadia Mono`、中文回退 `Microsoft YaHei UI`、彩色 Emoji `Segoe UI Emoji`，并内置 Symbols Nerd Font） |
 | **Windows ConPTY 伪终端** | ✅ | 双向 ConPTY 管道与动态缩放（`CreatePseudoConsole` / `ResizePseudoConsole`）、完整 UTF-16 环境变量传递（`TERM=xterm-kitty`、`COLORTERM=truecolor`、`KITTY_WINDOW_ID`、`KITTY_LISTEN_ON`），静默兼容 `DECSET 9001` |
 | **PowerShell Shell 集成** | ✅ | 自动注入 `shell-integration/powershell/kitty.ps1`，支持 `OSC 7` 工作目录同步与 `OSC 133` 提示符标记（智能关闭确认、提示符跳转等） |
-| **原生启动器与 Go `kitten.exe`** | ✅ | 独立 `kitty.exe` + 原生 Go `kitten.exe`（基于 Win32 Console VT 原始模式与 Windows TUI 事件循环）；已内置 18+ 个常用 kitten：`ask`、`icat`、`diff`、`themes`、`clipboard`、`hints`、`unicode-input`、`choose-files`、`choose-app`、`hyperlinked-grep`、`notify`、`show-key`、`resize-window`、`broadcast`、`command-palette`、`query-terminal`、`edit-in-kitty`、`__atexit__`、`@` |
+| **原生启动器与 Go `kitten.exe`** | ✅ | 独立 `kitty.exe` + 原生 Go `kitten.exe`（基于 Win32 Console VT 原始模式与 Windows TUI 事件循环）；已内置 20+ 个常用 kitten：`ask`、`icat`、`diff`、`themes`、`clipboard`、`hints`、`unicode-input`、`choose-files`、`choose-app`、`hyperlinked-grep`、`notify`、`show-key`、`resize-window`、`broadcast`、`command-palette`、`query-terminal`、`edit-in-kitty`、`transfer`、`dnd`、`__atexit__`、`@` |
 | **远程控制（`kitten @`）** | ✅ | 基于主线程非阻塞 `selectors` 的 TCP 远程控制服务端（`--listen-on tcp:127.0.0.1:0` / `tcp6:...`），与 `kitten.exe @`（`ls`、`set-window-title`、`launch`、`set-colors` 等）全链路打通 |
 | **系统通知** | ✅ | 原生 Windows 11 Toast 桌面通知（支持 `OSC 9` / `OSC 99`） |
 | **CI/CD 与自动打包发布** | ✅ | GitHub Actions 自动编译 + 118 项 Python 核心测试与 Go 测试 + 自动打包便携版 ZIP 与 Inno Setup 安装包 |
@@ -49,7 +49,7 @@
 
 | 项目 | 状态 | 说明 |
 | --- | :---: | --- |
-| **5 个重度依赖 POSIX 的 kitten** | 🚧 | `ssh`、`transfer`、`dnd`、`remote-file`、`desktop-ui`（仅 Linux XDG Portal）目前在 Windows 上为占位入口，运行会提示暂不支持 |
+| **剩余 3 个 POSIX 专用 kitten** | 🚧 | `ssh`、`remote-file`（依赖 OpenSSH `ControlMaster` 连接复用）与 `desktop-ui`（仅 Linux XDG Portal）目前在 Windows 上为占位入口 |
 | **单实例模式（`-1`）与 Unix Socket** | 🚧 | `--single-instance` 多窗口复用及 `unix:` / Windows 命名管道监听暂未实现（远程控制请使用 `--listen-on tcp:127.0.0.1:0`） |
 | **`cmd.exe` / Git Bash 的 Shell 集成** | 🚧 | `cmd.exe`、Git Bash、WSL 均可正常在 kitty 内运行，但自动 `OSC 7` / `OSC 133` 集成目前仅适配了 PowerShell |
 | **仅支持 Vulkan 渲染后端** | ⚠️ | 暂未提供 WGL / OpenGL 或纯软件渲染回退，需要支持 Vulkan 的显卡驱动 |

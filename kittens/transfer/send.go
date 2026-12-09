@@ -1,5 +1,3 @@
-//go:build !windows
-
 // License: GPLv3 Copyright: 2023, Kovid Goyal, <kovid at kovidgoyal.net>
 
 package transfer
@@ -16,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -120,14 +117,14 @@ func get_remote_path(local_path string, remote_base string) string {
 }
 
 func NewFile(opts *Options, local_path, expanded_local_path string, file_id int, stat_result fs.FileInfo, remote_base string, file_type FileType) *File {
-	stat, ok := stat_result.Sys().(*syscall.Stat_t)
+	fh, ok := file_hash_from_info(expanded_local_path, stat_result, false)
 	if !ok {
 		panic("This platform does not support getting file identities from stat results")
 	}
 	ans := File{
 		local_path: local_path, expanded_local_path: expanded_local_path, file_id: fmt.Sprintf("%x", file_id),
 		stat_result: stat_result, file_type: file_type, display_name: wcswidth.StripEscapeCodes(local_path),
-		file_hash: FileHash{uint64(stat.Dev), stat.Ino}, mtime: stat_result.ModTime(),
+		file_hash: fh, mtime: stat_result.ModTime(),
 		file_size: stat_result.Size(), bytes_to_transmit: stat_result.Size(),
 		permissions: stat_result.Mode().Perm(), remote_path: filepath.ToSlash(get_remote_path(local_path, remote_base)),
 		rsync_capable:       file_type == FileType_regular && stat_result.Size() > 4096,
@@ -247,9 +244,7 @@ func files_for_send(opts *Options, args []string) (files []*File, err error) {
 			}
 			st, err := os.Stat(q)
 			if err == nil {
-				stat, ok := st.Sys().(*syscall.Stat_t)
-				if ok {
-					fh := FileHash{uint64(stat.Dev), stat.Ino}
+				if fh, ok := file_hash_from_info(q, st, true); ok {
 					gr, found := groups[fh]
 					if found {
 						g := utils.Filter(gr, func(x *File) bool {
