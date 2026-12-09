@@ -8,9 +8,27 @@ import (
 	"os"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+var (
+	kernel32DLL            = windows.NewLazySystemDLL("kernel32.dll")
+	procPeekConsoleInputW  = kernel32DLL.NewProc("PeekConsoleInputW")
+	procReadConsoleInputW  = kernel32DLL.NewProc("ReadConsoleInputW")
+)
+
+type win32KeyEventRecord struct {
+	EventType         uint16
+	_pad              uint16
+	KeyDown           int32
+	RepeatCount       uint16
+	VirtualKeyCode    uint16
+	VirtualScanCode   uint16
+	UnicodeChar       uint16
+	ControlKeyState   uint32
+}
 
 const (
 	TCSANOW   = 0
@@ -250,6 +268,51 @@ func (self *Term) ReadWithTimeout(b []byte, d time.Duration) (int, error) {
 			return 0, err
 		}
 		if ev == uint32(windows.WAIT_TIMEOUT) {
+			return 0, nil
+		}
+	}
+	// On Windows consoles (CONIN$), WaitForSingleObject wakes on non-character
+	// events (FOCUS_EVENT, WINDOW_BUFFER_SIZE_EVENT, key-up KEY_EVENT, etc.),
+	// after which ReadFile would block indefinitely waiting for a real character.
+	// Drain non-character records first so ReadFile never blocks on shutdown.
+	var rec win32KeyEventRecord
+	var nread uint32
+	r1, _, _ := procPeekConsoleInputW.Call(
+		uintptr(self.inHandle),
+		uintptr(unsafe.Pointer(&rec)),
+		1,
+		uintptr(unsafe.Pointer(&nread)),
+	)
+	if r1 != 0 {
+		for nread > 0 {
+			// KEY_EVENT == 0x0001 with bKeyDown != 0 and a non-zero UnicodeChar
+			// means ReadFile is guaranteed to return immediately.
+			if rec.EventType == 0x0001 && rec.KeyDown != 0 && rec.UnicodeChar != 0 {
+				break
+			}
+			// Discard this non-character console record and peek the next one.
+			var discarded uint32
+			r2, _, _ := procReadConsoleInputW.Call(
+				uintptr(self.inHandle),
+				uintptr(unsafe.Pointer(&rec)),
+				1,
+				uintptr(unsafe.Pointer(&discarded)),
+			)
+			if r2 == 0 || discarded == 0 {
+				return 0, nil
+			}
+			nread = 0
+			r1, _, _ = procPeekConsoleInputW.Call(
+				uintptr(self.inHandle),
+				uintptr(unsafe.Pointer(&rec)),
+				1,
+				uintptr(unsafe.Pointer(&nread)),
+			)
+			if r1 == 0 {
+				break
+			}
+		}
+		if nread == 0 {
 			return 0, nil
 		}
 	}

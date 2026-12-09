@@ -26,6 +26,56 @@ from typing import (
 )
 
 from .child import ProcessDesc
+
+_WIN32_IDLE_SHELLS = frozenset({'cmd.exe', 'powershell.exe', 'pwsh.exe', 'bash.exe', 'zsh.exe', 'fish.exe', 'nu.exe', 'sh.exe'})
+_WIN32_IGNORED_CHILDREN = frozenset({'conhost.exe', 'openconsole.exe'})
+
+
+def _win32_has_running_program(child: Any) -> bool:
+    pid = getattr(child, 'pid', None)
+    if not pid:
+        return False
+    argv = getattr(child, 'argv', None) or ()
+    exe_name = os.path.basename(argv[0]).lower() if argv else ''
+    if exe_name not in _WIN32_IDLE_SHELLS:
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ('dwSize', wintypes.DWORD),
+                ('cntUsage', wintypes.DWORD),
+                ('th32ProcessID', wintypes.DWORD),
+                ('th32DefaultHeapID', ctypes.c_size_t),
+                ('th32ModuleID', wintypes.DWORD),
+                ('cntThreads', wintypes.DWORD),
+                ('th32ParentProcessID', wintypes.DWORD),
+                ('pcPriClassBase', wintypes.LONG),
+                ('dwFlags', wintypes.DWORD),
+                ('szExeFile', wintypes.WCHAR * 260),
+            ]
+
+        k32 = ctypes.windll.kernel32
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)
+        if not snap or snap == wintypes.HANDLE(-1).value:
+            return False
+        try:
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            if k32.Process32FirstW(snap, ctypes.byref(pe)):
+                while True:
+                    if pe.th32ParentProcessID == pid and pe.szExeFile.lower() not in _WIN32_IGNORED_CHILDREN:
+                        return True
+                    if not k32.Process32NextW(snap, ctypes.byref(pe)):
+                        break
+        finally:
+            k32.CloseHandle(snap)
+        return False
+    except Exception:
+        return False
 from .cli_stub import CLIOptions, SaveAsSessionOptions
 from .clipboard import ClipboardRequestManager, set_clipboard_string
 from .colors import ColorSchemes, SessionColorSchemes, parse_color_scheme_variants
@@ -1073,7 +1123,11 @@ class Window:
 
     @property
     def has_running_program(self) -> bool:
-        return not self.at_prompt
+        if self.at_prompt:
+            return False
+        if sys.platform == 'win32':
+            return _win32_has_running_program(self.child)
+        return True
 
     def matches(self, field: str, pat: MatchPatternType, active_session: str, most_recent_session: str) -> bool:
         if isinstance(pat, tuple):
