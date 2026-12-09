@@ -246,7 +246,13 @@ class Atexit:
             raise ValueError('Newlines not allowed in atexit arguments: {path!r}')
         w = self.worker
         if w is None:
-            w = self.worker = subprocess.Popen([kitten_exe(), '__atexit__'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, close_fds=True)
+            w = self.worker = subprocess.Popen(
+                [kitten_exe(), '__atexit__'],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
             assert w.stdin is not None
             os.set_inheritable(w.stdin.fileno(), False)
         assert w.stdin is not None
@@ -1818,6 +1824,7 @@ class Boss:
             self.config_reload_watcher_process = subprocess.Popen(
                 [kitten_exe(), '__watch_conf__', str(os.getpid()), str(int(opts.auto_reload_config * 1000))] + list(opts.all_config_paths),
                 stdin=subprocess.PIPE,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
             )
 
     def handle_window_title_bar_mouse(self, os_window_id: int, window_id: int, x: float, y: float, button: int, modifiers: int, action: int) -> None:
@@ -3828,7 +3835,17 @@ class Boss:
 
             def run(stdin: int | None, stdout: int | None, stderr: int | None) -> None:
                 try:
-                    p = subprocess.Popen(cmd, env=env, cwd=cwd, preexec_fn=clear_handled_signals, pass_fds=pass_fds, stdin=stdin, stdout=stdout, stderr=stderr)
+                    p = subprocess.Popen(
+                        cmd,
+                        env=env,
+                        cwd=cwd,
+                        preexec_fn=None if is_windows else clear_handled_signals,
+                        pass_fds=() if is_windows else pass_fds,
+                        stdin=stdin,
+                        stdout=stdout,
+                        stderr=stderr,
+                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                    )
                     if notify_on_death:
                         self.background_process_death_notify_map[p.pid] = notify_on_death
                         monitor_pid(p.pid)

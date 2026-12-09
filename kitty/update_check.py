@@ -106,7 +106,10 @@ def run_worker() -> None:
 def update_check() -> bool:
     try:
         p = subprocess.Popen(
-            [kitty_exe(), '+runpy', 'from kitty.update_check import run_worker; run_worker()'], stdout=subprocess.PIPE, preexec_fn=clear_handled_signals
+            [kitty_exe(), '+runpy', 'from kitty.update_check import run_worker; run_worker()'],
+            stdout=subprocess.PIPE,
+            preexec_fn=None if os.name == 'nt' else clear_handled_signals,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
     except Exception as e:
         log_error(f'Failed to run kitty for update check, with error: {e}')

@@ -87,7 +87,12 @@ class ImageRenderCache:
             with open(src_fd, 'rb') as src, open(output_path, 'wb', opener=partial(os.open, mode=stat.S_IREAD | stat.S_IWRITE)) as output:
                 try:
                     cp = subprocess.run(
-                        [kitten_exe(), '__convert_image__', 'RGBA'], stdin=src, stdout=output, stderr=subprocess.PIPE, timeout=self.conversion_timeout
+                        [kitten_exe(), '__convert_image__', 'RGBA'],
+                        stdin=src,
+                        stdout=output,
+                        stderr=subprocess.PIPE,
+                        timeout=self.conversion_timeout,
+                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
                     )
                 except subprocess.TimeoutExpired as e:
                     raise ValueError(f'Timed out converting {src_path} to RGBA data') from e

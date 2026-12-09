@@ -266,7 +266,14 @@ def open_cmd(
         env = os.environ.copy()
         env.update(extra_env)
     return subprocess.Popen(
-        tuple(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=cwd or None, preexec_fn=clear_handled_signals, env=env
+        tuple(cmd),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        cwd=cwd or None,
+        preexec_fn=None if os.name == 'nt' else clear_handled_signals,
+        env=env,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
     )
 
 
@@ -1040,7 +1047,8 @@ def cleanup_ssh_control_masters() -> None:
             ['ssh', '-o', f'ControlPath={x}', '-O', 'exit', 'kitty-unused-host-name'],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            preexec_fn=clear_handled_signals,
+            preexec_fn=None if os.name == 'nt' else clear_handled_signals,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
         for x in files
     )
