@@ -5,7 +5,8 @@
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/moliyu/kitty-windows/releases/download/v0.51.1.3/kitty-windows-x86_64.zip"
+            "url": "https://github.com/moliyu/kitty-windows/releases/download/v0.51.1.3/kitty-windows-x86_64.zip",
+            "hash": "ad7b654c48c8f2b1fba9c3691972f30ac44f36d1073a55ddb55b988e763f0af0"
         }
     },
     "bin": [
