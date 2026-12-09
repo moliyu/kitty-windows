@@ -116,6 +116,11 @@ def _get_config_dir() -> str:
     cdir = kitty_run_data.get('config_dir', '')
     if cdir:
         return str(cdir)
+    if is_windows:
+        if env_dir := os.environ.get('KITTY_CONFIG_DIRECTORY'):
+            return os.path.abspath(os.path.expanduser(env_dir))
+        base = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
+        return os.path.abspath(os.path.join(os.path.expanduser(base), appname))
     import atexit
     import tempfile
 
