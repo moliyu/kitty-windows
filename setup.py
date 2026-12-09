@@ -1978,7 +1978,7 @@ def build_launcher(args: Options, launcher_dir: str = '.', bundle_type: str = 's
         args.compilation_database.add_command(
             f'Compiling {emphasis(src)} ...', cmd, partial(newer, obj, src), key=CompileKey(src, os.path.basename(obj)), keyfile=src
         )
-        link_cmd = env.cc + [obj] + pylib + ['-lshell32', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic', '-o', dest]
+        link_cmd = env.cc + ['-mwindows', obj] + pylib + ['-lshell32', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic', '-o', dest]
         args.compilation_database.add_command(
             f'Linking {emphasis("kitty.exe")} ...', link_cmd, partial(newer, dest, obj), key=LinkKey('kitty.exe')
         )

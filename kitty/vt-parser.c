@@ -1453,6 +1453,10 @@ dispatch_csi(PS *self) {
                 break;
             }
             switch (params[0]) {
+                case 1:
+                case 2:
+                    // XTWINOPS de-iconify / iconify (emitted by Windows OpenConsole ConPTY); ignore quietly
+                    break;
                 case 4:
                 case 8: REPORT_ERROR("Escape codes to resize text area are not supported"); break;
                 case 14:

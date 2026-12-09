@@ -108,10 +108,30 @@ setup_kitty_runtime(const wchar_t *exe_dir, const wchar_t *repo_root, bool from_
     return rc == 0;
 }
 
+static void
+attach_parent_console_if_needed(void) {
+    // Preserve piped/redirected stdout/stderr (e.g. `kitty.exe --version` in scripts/CI).
+    // When launched interactively from a terminal without redirection, attach to
+    // the parent console so CLI flags like --version / --help print cleanly.
+    // When double-clicked from Explorer / Start Menu, AttachConsole returns FALSE
+    // and no extra console window is created.
+    HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    HANDLE h_err = GetStdHandle(STD_ERROR_HANDLE);
+    bool out_redirected = (h_out && h_out != INVALID_HANDLE_VALUE && GetFileType(h_out) != FILE_TYPE_UNKNOWN);
+    bool err_redirected = (h_err && h_err != INVALID_HANDLE_VALUE && GetFileType(h_err) != FILE_TYPE_UNKNOWN);
+    if (!out_redirected || !err_redirected) {
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            if (!out_redirected) (void)freopen("CONOUT$", "w", stdout);
+            if (!err_redirected) (void)freopen("CONOUT$", "w", stderr);
+        }
+    }
+}
+
 int
 main(int argc, char **argv) {
     (void)argc;
     (void)argv;
+    attach_parent_console_if_needed();
 
     wchar_t exe_path[4096] = {0};
     DWORD n = GetModuleFileNameW(NULL, exe_path, (DWORD)(sizeof(exe_path) / sizeof(exe_path[0]) - 1));
