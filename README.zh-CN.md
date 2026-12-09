@@ -36,7 +36,7 @@
 | **剪贴板与中文输入法（IME）** | ✅ | 支持 UTF-16 文本（`CF_UNICODETEXT`）与 `image/png` 图片剪贴板；支持中文/CJK 输入法候选框跟随光标定位 |
 | **Vulkan 1.4 GPU 渲染（`vulkan.pyd`）** | ✅ | 原生 `VK_KHR_win32_surface` 交换链，全部 41 个内置 `.slang` 着色器编译为 SPIR-V 1.6（`spirv-16`），支持 Kitty 图形协议（`icat` 显示图片）、连字、光标拖尾与窗口透明 |
 | **原生 DirectWrite 字体引擎** | ✅ | 直接通过 `DWrite.dll` COM 接口发现系统字体，**彻底移除 `libfontconfig` 依赖**（默认等宽 `Cascadia Mono`、中文回退 `Microsoft YaHei UI`、彩色 Emoji `Segoe UI Emoji`，并内置 Symbols Nerd Font） |
-| **Windows ConPTY 伪终端** | ✅ | 双向 ConPTY 管道与动态缩放（`CreatePseudoConsole` / `ResizePseudoConsole`）、完整 UTF-16 环境变量传递（`TERM=xterm-kitty`、`COLORTERM=truecolor`、`KITTY_WINDOW_ID`、`KITTY_LISTEN_ON`），静默兼容 `DECSET 9001` |
+| **新版 `OpenConsole` ConPTY + WSL 直连 PTY** | ✅ | 内置微软官方新版 `conpty.dll` + `OpenConsole.exe`（`1.25`，支持 Unicode 字素簇宽度与现代 VT 透传，缺失时自动回退系统 `kernel32.dll`）；针对交互式 `wsl.exe` 会话新增 **WSL Direct-PTY 桥接（`kitty-wsl-bridge`）**，彻底绕过 ConPTY 直连 Linux `/dev/ptmx`，支持 `icat` 图形协议、Kitty 键盘协议与 `SIGWINCH` 缩放 100% 原样透传（设 `KITTY_WSL_BRIDGE=0` 可切回 ConPTY） |
 | **PowerShell Shell 集成** | ✅ | 自动注入 `shell-integration/powershell/kitty.ps1`，支持 `OSC 7` 工作目录同步与 `OSC 133` 提示符标记（智能关闭确认、提示符跳转等） |
 | **原生启动器与 Go `kitten.exe`** | ✅ | 独立 `kitty.exe` + 原生 Go `kitten.exe`（基于 Win32 Console VT 原始模式与 Windows TUI 事件循环）；**全部适用于 Windows 的内置 kitten 均已支持**：`ask`、`icat`、`diff`、`themes`、`clipboard`、`hints`、`unicode-input`、`choose-files`、`choose-app`、`hyperlinked-grep`、`notify`、`show-key`、`resize-window`、`broadcast`、`command-palette`、`query-terminal`、`edit-in-kitty`、`transfer`、`dnd`、`ssh`、`remote-file`、`__atexit__`、`@` |
 | **远程控制（`kitten @`）** | ✅ | 基于主线程非阻塞 `selectors` 的 TCP 远程控制服务端（`--listen-on tcp:127.0.0.1:0` / `tcp6:...`），与 `kitten.exe @`（`ls`、`set-window-title`、`launch`、`set-colors` 等）全链路打通 |

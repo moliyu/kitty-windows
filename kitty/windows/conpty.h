@@ -1,6 +1,8 @@
 // License: GPLv3
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
 #include <windows.h>
 
 typedef struct {
@@ -10,11 +12,27 @@ typedef struct {
     HANDLE process;
     DWORD pid;
     SRWLOCK terminal_lock;
+    // Direct-pipe mode (WSL Direct-PTY bridge, completely bypassing ConPTY)
+    bool direct_pipe;
+    HANDLE child_stdin;
+    HANDLE child_stdout;
+    uintptr_t ctrl_listen_sock;
+    uintptr_t ctrl_peer_sock;
+    HANDLE ctrl_thread;
+    uint16_t ctrl_port;
+    COORD last_size;
 } ConPTY;
+
+// Returns the active ConPTY backend ("conpty.dll" or "kernel32.dll").
+const char *conpty_backend_name(void);
 
 // Start with a zero-initialized session. This opens two synchronous pipes
 // owned by the session. Service output independently of writes to input.
 HRESULT conpty_open(ConPTY *session, COORD size);
+
+// Open a raw direct-pipe session (no ConPTY) with a loopback TCP resize control
+// channel for the WSL direct-PTY bridge.
+HRESULT conpty_open_direct_pipe(ConPTY *session, COORD size);
 
 // Start the output reader before spawning. The command line is mutable, as
 // required by CreateProcessW. cwd and the UTF-16 environment block are optional.

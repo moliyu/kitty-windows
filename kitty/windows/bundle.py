@@ -57,6 +57,10 @@ def main() -> None:
     kitten = ROOT / 'kitty' / 'launcher' / 'kitten.exe'
     if kitten.is_file():
         shutil.copy2(kitten, DIST / 'kitten.exe')
+    for extra_bin in ('conpty.dll', 'OpenConsole.exe', 'kitty-wsl-bridge'):
+        src_bin = ROOT / 'kitty' / 'launcher' / extra_bin
+        if src_bin.is_file():
+            shutil.copy2(src_bin, DIST / extra_bin)
 
     # Copy kitty Python package + compiled .pyd extensions
     def ignore_kitty(directory: str, names: list[str]) -> set[str]:

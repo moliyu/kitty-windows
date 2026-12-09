@@ -54,10 +54,10 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: Download shader-slang, SIMDe headers, and Symbols Nerd Font
+      - name: Download shader-slang, SIMDe headers, OpenConsole ConPTY, and Symbols Nerd Font
         run: |
           set -euo pipefail
-          mkdir -p build/slang fonts
+          mkdir -p build/slang fonts kitty/launcher
           curl -fL -o build/slang/slang.zip \
             "https://github.com/shader-slang/slang/releases/download/v2026.23.1/slang-2026.23.1-windows-x86_64.zip"
           unzip -q build/slang/slang.zip -d build/slang/dist
@@ -66,6 +66,10 @@ jobs:
             tar -xz -C build simde-0.8.2/simde
           cp -r build/simde-0.8.2/simde /ucrt64/include/
           rm -rf build/simde-0.8.2
+          curl -fL -o build/conpty.nupkg \
+            "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/1.25.261109001/microsoft.windows.console.conpty.1.25.261109001.nupkg"
+          unzip -q -j build/conpty.nupkg runtimes/win-x64/native/conpty.dll build/native/runtimes/x64/OpenConsole.exe -d kitty/launcher
+          rm -f build/conpty.nupkg
           curl -fL -o fonts/SymbolsNerdFontMono-Regular.ttf \
             "https://github.com/ryanoasis/nerd-fonts/raw/master/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf"
 
@@ -82,11 +86,12 @@ jobs:
           set -euo pipefail
           PYTHONPATH=. PYTHONUTF8=1 python3 kitty/shaders/slang.py --targets=spirv-16 build/shaders shaders
 
-      - name: Generate Go bindings and build native Go kitten.exe
+      - name: Generate Go bindings, kitten.exe, and WSL direct-PTY bridge
         run: |
           set -euo pipefail
           PYTHONPATH=. PYTHONUTF8=1 python3 gen/go_code.py
           go build -o kitty/launcher/kitten.exe ./tools/cmd
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o kitty/launcher/kitty-wsl-bridge ./tools/cmd/wsl_bridge
 
       - name: Run Windows regression tests
         run: |

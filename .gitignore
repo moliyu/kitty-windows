@@ -20,6 +20,8 @@
 /kitty.app/
 /glad/out/
 /kitty/launcher/kitt*
+/kitty/launcher/conpty.dll
+/kitty/launcher/OpenConsole.exe
 /*.dSYM/
 __pycache__/
 /glfw/wayland-*-client-protocol.[ch]

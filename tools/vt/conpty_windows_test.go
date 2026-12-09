@@ -22,7 +22,7 @@ func TestConPTY(t *testing.T) {
 	defer cancel()
 	build := exec.CommandContext(ctx, gcc, "-std=c11", "-Wall", "-Wextra", "-Werror",
 		"testdata/conpty-probe.c", "../../kitty/windows/conpty.c", "../../kitty/windows/conpty-input.c",
-		"../../kitty/windows/conpty-output.c", "../../kitty/windows/conpty-monitor.c", "-o", probe)
+		"../../kitty/windows/conpty-output.c", "../../kitty/windows/conpty-monitor.c", "-lws2_32", "-o", probe)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build ConPTY fixture: %v\n%s", err, out)
 	}

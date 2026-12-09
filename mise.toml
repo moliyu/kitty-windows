@@ -15,8 +15,11 @@ description = "Build kitty native extensions and kitty.exe"
 run = "python3 setup.py build --ignore-compiler-warnings --disable-link-time-optimization --skip-building-kitten"
 
 [tasks.build-kitten]
-description = "Build native Windows kitten.exe (Go)"
-run = "go build -o kitty/launcher/kitten.exe ./tools/cmd"
+description = "Build native Windows kitten.exe and Linux WSL direct-PTY bridge (Go)"
+run = """
+go build -o kitty/launcher/kitten.exe ./tools/cmd
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o kitty/launcher/kitty-wsl-bridge ./tools/cmd/wsl_bridge
+"""
 
 [tasks.shaders]
 description = "Compile built-in .slang shaders to spirv-16"
