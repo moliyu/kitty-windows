@@ -229,6 +229,20 @@ conpty_open_direct_pipe(ConPTY *session, COORD size) {
     return S_OK;
 }
 
+static void
+attach_child_to_job(ConPTY *session, HANDLE process) {
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    if (!job) return;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = {0};
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info)) &&
+        AssignProcessToJobObject(job, process)) {
+        session->job = job;
+    } else {
+        CloseHandle(job);
+    }
+}
+
 HRESULT
 conpty_spawn(ConPTY *session, const WCHAR *exe, WCHAR *command, const WCHAR *cwd, WCHAR *environment) {
     if (session->process) return E_UNEXPECTED;
@@ -252,6 +266,7 @@ conpty_spawn(ConPTY *session, const WCHAR *exe, WCHAR *command, const WCHAR *cwd
             CloseHandle(child.hThread);
             session->process = child.hProcess;
             session->pid = child.dwProcessId;
+            attach_child_to_job(session, child.hProcess);
         }
         CloseHandle(session->child_stdin);
         CloseHandle(session->child_stdout);
@@ -290,6 +305,7 @@ conpty_spawn(ConPTY *session, const WCHAR *exe, WCHAR *command, const WCHAR *cwd
         CloseHandle(child.hThread);
         session->process = child.hProcess;
         session->pid = child.dwProcessId;
+        attach_child_to_job(session, child.hProcess);
     }
     DeleteProcThreadAttributeList(startup.lpAttributeList);
     HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
@@ -343,5 +359,6 @@ conpty_destroy(ConPTY *session) {
         CloseHandle(session->ctrl_thread);
     }
     if (session->process) CloseHandle(session->process);
+    if (session->job) CloseHandle(session->job);
     *session = (ConPTY){0};
 }

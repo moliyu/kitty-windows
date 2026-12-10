@@ -977,6 +977,9 @@ class Boss:
                         argv = [argv[0], '-NoExit', '-Command', f". '{escaped_ps1}'"]
             cmdline = subprocess.list2cmdline(argv)
             cwd = window.child.cwd or None
+            if cwd and not os.path.isdir(cwd):
+                home = os.path.expanduser('~')
+                cwd = home if os.path.isdir(home) else None
             env_map = getattr(window.child, 'final_env', None)
             env_block: bytes | None = None
             if env_map:

@@ -79,21 +79,26 @@ watch_child(void *data) {
     conpty_input_stop(&monitor->input);
     conpty_close_terminal(session);
     WaitForSingleObject(monitor->writer, INFINITE);
-    WaitForSingleObject(monitor->reader, INFINITE);
+    result.close_requested = WaitForSingleObject(monitor->close_requested, 0) == WAIT_OBJECT_0;
+    if (result.close_requested) {
+        if (WaitForSingleObject(session->process, 1500) == WAIT_TIMEOUT) {
+            if (session->job) TerminateJobObject(session->job, 1);
+            TerminateProcess(session->process, 1);
+            WaitForSingleObject(session->process, 2000);
+        }
+        if (WaitForSingleObject(monitor->reader, 1500) == WAIT_TIMEOUT) {
+            CancelSynchronousIo(monitor->reader);
+            WaitForSingleObject(monitor->reader, 1000);
+        }
+    } else {
+        WaitForSingleObject(monitor->reader, INFINITE);
+        WaitForSingleObject(session->process, INFINITE);
+    }
     if (!result.error && !GetExitCodeThread(monitor->reader, &result.error)) result.error = GetLastError();
     if (!result.error) {
         DWORD writer_error = ERROR_SUCCESS;
         if (!GetExitCodeThread(monitor->writer, &writer_error)) result.error = GetLastError();
         else if (writer_error != ERROR_SUCCESS) result.error = writer_error;
-    }
-    result.close_requested = WaitForSingleObject(monitor->close_requested, 0) == WAIT_OBJECT_0;
-    if (result.close_requested) {
-        if (WaitForSingleObject(session->process, 1500) == WAIT_TIMEOUT) {
-            TerminateProcess(session->process, 1);
-            WaitForSingleObject(session->process, 2000);
-        }
-    } else {
-        WaitForSingleObject(session->process, INFINITE);
     }
     if (GetExitCodeProcess(session->process, &result.exit_code)) {
         result.exited = TRUE;

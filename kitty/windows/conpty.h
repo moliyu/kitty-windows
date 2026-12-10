@@ -10,6 +10,7 @@ typedef struct {
     HANDLE input;
     HANDLE output;
     HANDLE process;
+    HANDLE job;
     DWORD pid;
     SRWLOCK terminal_lock;
     // Direct-pipe mode (WSL Direct-PTY bridge, completely bypassing ConPTY)

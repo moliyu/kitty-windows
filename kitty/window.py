@@ -244,6 +244,13 @@ class CwdRequest:
             return ''
         reported_cwd = self.usable_reported_cwd(window)
         if reported_cwd and not window.child_is_remote and (self.request_type is CwdRequestType.last_reported or window.at_prompt):
+            if sys.platform == 'win32':
+                if not os.path.isdir(reported_cwd):
+                    if reported_cwd.startswith('/mnt/') and len(reported_cwd) >= 7 and reported_cwd[6] == '/':
+                        win_path = f'{reported_cwd[5].upper()}:{reported_cwd[6:]}'
+                        if os.path.isdir(win_path):
+                            return win_path
+                    return self.cwd_of_process(window)
             return reported_cwd
         return self.cwd_of_process(window)
 
