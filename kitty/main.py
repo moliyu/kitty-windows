@@ -678,6 +678,15 @@ def kitty_main(called_from_panel: bool = False) -> int:
         cwd_ok = False
     if not cwd_ok:
         os.chdir(os.path.expanduser('~'))
+    elif is_windows:
+        try:
+            cur_dir = os.path.normcase(os.path.abspath(os.getcwd()))
+            exe_dir = os.path.normcase(os.path.abspath(os.path.dirname(kitty_exe())))
+            sys32_dir = os.path.normcase(os.path.abspath(os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')))
+            if cur_dir in (exe_dir, sys32_dir):
+                os.chdir(os.path.expanduser('~'))
+        except Exception:
+            pass
     cli_flags = None
     if getattr(sys, 'cmdline_args_for_open', False):
         usage: str | None = 'file_or_url ...'
