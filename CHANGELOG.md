@@ -8,6 +8,16 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.10] - 2026-12-11
+
+### Fixed
+- **Window close button unresponsive after running `wsl` inside `pwsh`**:
+  - Fixed `add_child()` in `kitty/boss.py` to validate Windows `cwd` before `spawn_conpty_child` (falling back to user home `~`), preventing `HRESULT 0x8007010b` (`ERROR_DIRECTORY`) crashes when WSL reports a Linux `OSC 7` path (e.g., `/home/<user>`) and kitty spawns the `kitten ask` close confirmation dialog.
+  - Updated `CwdRequest.cwd_of_child` in `kitty/window.py` on Windows to translate WSL `/mnt/<drive>/...` paths to `<DRIVE>:/...` and ignore non-existent Linux-only paths.
+  - Assigned every ConPTY/direct-pipe child process to a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) in `kitty/windows/conpty.c` and updated `watch_child()` in `kitty/windows/conpty-monitor.c` to terminate the process tree before waiting on the output reader (with `CancelSynchronousIo` fallback), ensuring nested `wsl.exe` / grandchild process trees always close cleanly.
+
+---
+
 ## [v0.51.1.9] - 2026-12-11
 
 ### Added

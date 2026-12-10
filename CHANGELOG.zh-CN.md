@@ -8,6 +8,16 @@
 
 ---
 
+## [v0.51.1.10] - 2026-12-11
+
+### 修复
+- **在 `pwsh` 中输入 `wsl` 后关闭按钮失效**：
+  - 在 `kitty/boss.py`（`add_child`）中启动子进程前校验 Windows `cwd` 是否存在（不存在时回退至用户主目录 `~`），修复 WSL 上报 Linux `OSC 7` 路径（如 `/home/<user>`）后，启动 `kitten ask` 关闭确认弹窗时触发 `HRESULT 0x8007010b`（`ERROR_DIRECTORY`）崩溃的问题。
+  - 在 `kitty/window.py`（`CwdRequest.cwd_of_child`）中将 WSL `/mnt/<盘符>/...` 自动映射为 `<盘符>:/...`，并忽略 Windows 不存在的纯 Linux 路径。
+  - 在 `kitty/windows/conpty.c` 中为每个子进程绑定带 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Windows Job Object，并在 `kitty/windows/conpty-monitor.c`（`watch_child`）收到关闭请求时先终止整个进程树再收尾输出读线程（超时自动 `CancelSynchronousIo`），彻底防止 `wsl.exe` 及孙进程阻塞窗口关闭。
+
+---
+
 ## [v0.51.1.9] - 2026-12-11
 
 ### 新增
