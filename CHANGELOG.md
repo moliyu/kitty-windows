@@ -1,5 +1,7 @@
 # Changelog
 
+English | [简体中文](CHANGELOG.zh-CN.md)
+
 All notable changes to **kitty-windows** are documented in this file.
 
 Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1.5` is Windows release #5 based on upstream `kovidgoyal/kitty` `0.51.1`).
