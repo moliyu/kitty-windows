@@ -2,8 +2,11 @@
 
 package config
 
-import "github.com/shirou/gopsutil/v4/process"
+import (
+	"github.com/kovidgoyal/kitty/tools/utils"
+	"github.com/shirou/gopsutil/v4/process"
+)
 
 func sendReloadSignal(p *process.Process) error {
-	return nil
+	return utils.SignalReloadPid(int(p.Pid))
 }

@@ -6,6 +6,18 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.9] - 2026-12-11
+
+### Added
+- **Windows automatic config hot-reload (`auto_reload_config`, `kitten themes`, `kitten choose-fonts`)**: Implemented Win32 named event signaling (`Local\kitty-reload-<pid>`) in `tools/utils/access_windows.go`, `tools/config/reload_windows.go`, and `kitty/boss.py` so saving `kitty.conf` or applying themes/fonts refreshes running kitty windows automatically.
+
+### Fixed
+- **New-tab title width flash**: Normalized ConPTY full `.exe` path titles (e.g., `Administrator: C:\...\pwsh.exe`) in `kitty/window.py` to short names (`pwsh` / `cmd`), eliminating the brief wide-capsule flash when opening new tabs.
+- **Default startup & new-tab directory**: Changed Windows startup in `kitty/main.py` to switch to user home (`~`) when launched from the kitty install directory or `System32`, and set `WorkingDir: "{%USERPROFILE}"` on Start Menu / Desktop shortcuts in `kitty/windows/installer.iss`.
+- **Scrollback & debug config viewer (`Ctrl+Shift+H` / `Ctrl+Shift+F6`)**: Passed scrollback data via a temp file (auto-cleaned on exit) with `more.com` fallback when `less` is unavailable in `kitty/boss.py`, and replaced `os.uname()` with `platform.uname()` on Windows in `kitty/debug_config.py`.
+
+---
+
 ## [v0.51.1.8] - 2026-12-10
 
 ### Added

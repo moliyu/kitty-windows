@@ -605,6 +605,7 @@ class Boss:
             self.allow_remote_control = 'n'
         self.listening_on: str = ''
         self._win32_rc_server: Any = None
+        self._win32_reload_event: int | None = None
         listen_fd = -1
         if args.listen_on and self.allow_remote_control in ('y', 'socket', 'socket-only', 'password'):
             try:
@@ -1820,6 +1821,28 @@ class Boss:
             run_update_check(get_options().update_check_interval * 60 * 60)
             self.update_check_started = True
         self.monitor_desktop_session_if_needed()
+        if is_windows and self._win32_reload_event is None:
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                k32 = ctypes.windll.kernel32
+                k32.CreateEventW.restype = wintypes.HANDLE
+                k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+                k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+                k32.WaitForSingleObject.restype = wintypes.DWORD
+                h = k32.CreateEventW(None, False, False, f'Local\\kitty-reload-{os.getpid()}')
+                if h:
+                    self._win32_reload_event = int(h)
+
+                    def _poll_win32_reload(timer_id: int | None) -> None:
+                        ev = self._win32_reload_event
+                        if ev and not self.shutting_down and k32.WaitForSingleObject(ev, 0) == 0:
+                            self.load_config_file()
+
+                    add_timer(_poll_win32_reload, 0.2, True)
+            except Exception as err:
+                log_error(f'Failed to create Windows config reload event: {err}')
         if opts.auto_reload_config >= 0 and not hasattr(self, 'config_reload_watcher_process') and opts.all_config_paths:
             self.config_reload_watcher_process = subprocess.Popen(
                 [kitten_exe(), '__watch_conf__', str(os.getpid()), str(int(opts.auto_reload_config * 1000))] + list(opts.all_config_paths),
@@ -2951,17 +2974,32 @@ class Boss:
         if not os.path.isabs(cmd[0]):
             resolved_exe = which(cmd[0])
             if not resolved_exe:
-                log_error(f'The scrollback_pager {cmd[0]} was not found in PATH, falling back to less')
-                resolved_exe = which('less') or 'less'
+                if is_windows:
+                    resolved_exe = which('less') or which('more.com') or 'more.com'
+                    if os.path.basename(resolved_exe).lower() == 'more.com':
+                        cmd = [resolved_exe]
+                else:
+                    log_error(f'The scrollback_pager {cmd[0]} was not found in PATH, falling back to less')
+                    resolved_exe = which('less') or 'less'
             cmd[0] = resolved_exe
 
-        if os.path.basename(cmd[0]) == 'less':
+        if os.path.basename(cmd[0]).lower() in ('less', 'less.exe'):
             cmd.append('-+F')  # reset --quit-if-one-screen
         tab = self.active_tab
         if tab is not None:
             bdata = data.encode('utf-8') if isinstance(data, str) else data
+            stdin_data: bytes | None = bdata
+            if is_windows:
+                import tempfile
+
+                with tempfile.NamedTemporaryFile(prefix='kitty-scrollback-', suffix='.txt', delete=False) as tf:
+                    tf.write(bdata)
+                    tmp_path = tf.name
+                self.atexit.unlink(tmp_path)
+                cmd.append(tmp_path)
+                stdin_data = None
             return tab.new_special_window(
-                SpecialWindow(cmd, bdata, title or _('History'), overlay_for=window.id, cwd=window.cwd_of_child), copy_colors_from=self.active_window
+                SpecialWindow(cmd, stdin_data, title or _('History'), overlay_for=window.id, cwd=window.cwd_of_child), copy_colors_from=self.active_window
             )
         return None
 
@@ -3573,6 +3611,14 @@ class Boss:
         if self._win32_rc_server is not None:
             self._win32_rc_server.close()
             self._win32_rc_server = None
+        if self._win32_reload_event is not None:
+            try:
+                import ctypes
+
+                ctypes.windll.kernel32.CloseHandle(self._win32_reload_event)
+            except Exception:
+                pass
+            self._win32_reload_event = None
         self.child_monitor.shutdown_monitor()
         if self.first_window_exit_code is not None:
             # Report the pids reaped by the I/O thread after the last tick of

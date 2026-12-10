@@ -309,7 +309,12 @@ def debug_config(opts: KittyOpts | None = None, global_shortcuts: dict[str, Sing
     out = StringIO()
     p = partial(print, file=out)
     p(version(add_rev=True))
-    p(' '.join(os.uname()))
+    if hasattr(os, 'uname'):
+        p(' '.join(os.uname()))
+    else:
+        import platform
+
+        p(' '.join(platform.uname()))
     if is_macos:
         import subprocess
 

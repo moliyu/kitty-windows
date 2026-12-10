@@ -4,11 +4,14 @@
 package utils
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 func isPathWritable(path string) bool {
@@ -85,7 +88,16 @@ func Dup2(oldfd, newfd int) error {
 }
 
 func SignalReloadPid(pid int) error {
-	return nil
+	name, err := windows.UTF16PtrFromString(fmt.Sprintf("Local\\kitty-reload-%d", pid))
+	if err != nil {
+		return err
+	}
+	h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, name)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	return windows.SetEvent(h)
 }
 
 func isPathExecutable(path string) bool {
