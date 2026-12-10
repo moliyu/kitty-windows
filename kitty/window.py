@@ -316,6 +316,22 @@ class CwdRequest:
         return self.cwd_of_process(window)
 
 
+_WIN32_CONPTY_TITLE_RE = re.compile(r'^(?:[^:\\/]+:\s+)?([A-Za-z]:[\\/][^:*?"<>|]+\.exe)(?:\s+-\s+(.*))?$', re.IGNORECASE)
+
+
+def _normalize_win32_conpty_title(title: str) -> str:
+    m = _WIN32_CONPTY_TITLE_RE.match(title)
+    if m is None:
+        return title
+    suffix = (m.group(2) or '').strip()
+    if suffix:
+        return suffix
+    base = os.path.basename(m.group(1))
+    if base.lower().endswith('.exe'):
+        base = base[:-4]
+    return base or title
+
+
 def process_title_from_child(title: memoryview, is_base64: bool, default_title: str) -> str:
     if is_base64:
         try:
@@ -324,6 +340,8 @@ def process_title_from_child(title: memoryview, is_base64: bool, default_title: 
             stitle = 'undecodeable title'
     else:
         stitle = str(title, 'utf-8', 'replace')
+    if sys.platform == 'win32' and stitle:
+        stitle = _normalize_win32_conpty_title(stitle)
     return sanitize_title(stitle or default_title)
 
 
@@ -965,6 +983,8 @@ class Window:
         self.ignore_focus_changes = self.initial_ignore_focus_changes
         self.override_title = override_title
         self.default_title = os.path.basename(child.argv[0] or appname)
+        if sys.platform == 'win32' and self.default_title.lower().endswith('.exe'):
+            self.default_title = self.default_title[:-4]
         self.child_title = self.default_title
         self.title_stack: Deque[str] = deque(maxlen=10)
         self.user_vars: dict[str, str] = {}
