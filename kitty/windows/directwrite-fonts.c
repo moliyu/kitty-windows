@@ -220,18 +220,33 @@ fallback_font(char_type ch, const char *family, bool bold, bool italic, bool pre
 
 PyObject *
 create_fallback_face(PyObject UNUSED *base_face, const ListOfChars *lc, bool bold, bool italic, bool emoji_presentation, FONTS_DATA_HANDLE fg) {
-    if (!lc || lc->count == 0) return NULL;
+    if (!lc || lc->count == 0) return Py_NewRef(Py_None);
 
     // Try builtin Nerd Font first when the codepoint is present in it
     PyObject *nf = builtin_nerd_font_face();
     if (nf && face_has_codepoint(nf, lc->chars[0])) {
+        ssize_t idx = -1;
+        PyObject *q;
+        while ((q = iter_fallback_faces(fg, &idx))) {
+            if (q == nf || (builtin_nerd_font.descriptor && face_equals_descriptor(q, builtin_nerd_font.descriptor))) {
+                return PyLong_FromSsize_t(idx);
+            }
+        }
         return Py_NewRef(nf);
     }
 
     const DWFontInfo *m = dwrite_match_fallback(lc->chars[0], bold, italic, emoji_presentation);
-    if (!m) return NULL;
+    if (!m) return Py_NewRef(Py_None);
     RAII_PyObject(desc, dw_info_as_dict(m));
     if (!desc) return NULL;
+
+    ssize_t idx = -1;
+    PyObject *q;
+    while ((q = iter_fallback_faces(fg, &idx))) {
+        if (face_equals_descriptor(q, desc)) {
+            return PyLong_FromSsize_t(idx);
+        }
+    }
     return face_from_descriptor(desc, fg);
 }
 
