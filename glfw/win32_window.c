@@ -1217,16 +1217,18 @@ static bool
 collectClipboardMimeWin32(_GLFWClipboardData *cd, GLFWClipboardType t, const char *mime, char **out_buf, size_t *out_len) {
     char *buf = NULL;
     size_t buf_len = 0, buf_cap = 0;
-    void *iter = NULL;
+    GLFWDataChunk init = cd->get_data(mime, NULL, t);
+    void *iter = init.iter;
+    if (!iter) return false;
     for (;;) {
         GLFWDataChunk chunk = cd->get_data(mime, iter, t);
-        iter = chunk.iter;
         if (chunk.data && chunk.sz > 0) {
             if (buf_len + chunk.sz > buf_cap) {
                 size_t new_cap = MAX(buf_cap * 2, buf_len + chunk.sz + 64);
                 char *nb = realloc(buf, new_cap);
                 if (!nb) {
                     if (chunk.free) chunk.free(chunk.free_data);
+                    cd->get_data(NULL, iter, t);
                     free(buf);
                     return false;
                 }
@@ -1237,8 +1239,9 @@ collectClipboardMimeWin32(_GLFWClipboardData *cd, GLFWClipboardType t, const cha
             buf_len += chunk.sz;
         }
         if (chunk.free) chunk.free(chunk.free_data);
-        if (!iter || !chunk.data || chunk.sz == 0) break;
+        if (!chunk.data || chunk.sz == 0) break;
     }
+    cd->get_data(NULL, iter, t);
     if (!buf || buf_len == 0) {
         free(buf);
         return false;
@@ -1300,7 +1303,13 @@ _glfwPlatformSetClipboard(GLFWClipboardType t) {
     }
     if (!htext && !hpng) return;
 
-    if (!OpenClipboard(_glfw.win32.helperWindowHandle)) {
+    BOOL opened = FALSE;
+    for (int attempt = 0; attempt < 5; attempt++) {
+        opened = OpenClipboard(_glfw.win32.helperWindowHandle);
+        if (opened) break;
+        Sleep(5);
+    }
+    if (!opened) {
         if (htext) GlobalFree(htext);
         if (hpng) GlobalFree(hpng);
         return;
