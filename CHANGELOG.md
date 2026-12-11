@@ -8,6 +8,14 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.12] - 2026-12-12
+
+### Fixed
+- **Chinese / CJK characters turning into tofu boxes (`□`) after ~100 distinct characters**: Updated `create_fallback_face()` in `kitty/windows/directwrite-fonts.c` to reuse already-loaded fallback faces via `iter_fallback_faces()` + `face_equals_descriptor()` (and return `Py_None` when unmatched), preventing duplicate `Microsoft YaHei UI` / Nerd Font face allocations from hitting kitty's 100-fallback-font limit.
+- **UTF-8 / GBK mojibake in PowerShell (`git`, `rg`, CLI pipes)**: Updated `shell-integration/powershell/kitty.ps1` to set `[Console]::InputEncoding`, `[Console]::OutputEncoding`, and `$Global:OutputEncoding` to UTF-8 (CP65001, no BOM) on startup.
+
+---
+
 ## [v0.51.1.11] - 2026-12-12
 
 ### Fixed

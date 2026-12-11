@@ -8,6 +8,14 @@
 
 ---
 
+## [v0.51.1.12] - 2026-12-12
+
+### 修复
+- **中文/CJK 字符累计超过 100 个不同字后显示为方块（`□`）**：修复 `kitty/windows/directwrite-fonts.c` 中 `create_fallback_face()` 未复用已加载回退字体的问题，通过 `iter_fallback_faces()` 与 `face_equals_descriptor()` 对 DirectWrite 回退字体及内置 Nerd Font 去重复用（未匹配时返回 `Py_None`），避免重复创建 `Microsoft YaHei UI` 字体实例触发 kitty 的 100 个回退字体上限，同时显著降低内存占用。
+- **PowerShell 下中文输出 GBK 乱码（`git`、`rg`、管道等）**：在 `shell-integration/powershell/kitty.ps1` 启动时将 `[Console]::InputEncoding`、`[Console]::OutputEncoding` 与 `$Global:OutputEncoding` 统一设置为 UTF-8（CP65001，无 BOM）。
+
+---
+
 ## [v0.51.1.11] - 2026-12-12
 
 ### 修复
