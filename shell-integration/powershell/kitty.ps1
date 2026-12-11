@@ -3,6 +3,15 @@
 if ($Global:__KITTY_SHELL_INTEGRATION_LOADED) { return }
 $Global:__KITTY_SHELL_INTEGRATION_LOADED = $true
 
+# Use UTF-8 (CP65001) for ConPTY and PowerShell pipes so UTF-8 CLI tools
+# (git, rg, node, python, etc.) do not produce GBK/OEM mojibake.
+try {
+    $__kitty_utf8 = [System.Text.UTF8Encoding]::new($false)
+    [Console]::InputEncoding = $__kitty_utf8
+    [Console]::OutputEncoding = $__kitty_utf8
+    $Global:OutputEncoding = $__kitty_utf8
+} catch {}
+
 $Global:__kitty_orig_prompt = $function:prompt
 $Global:__kitty_last_cmd_ran = $false
 
