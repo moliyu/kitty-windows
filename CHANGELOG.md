@@ -8,6 +8,13 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.11] - 2026-12-12
+
+### Fixed
+- **Windows clipboard copy (`Ctrl+Shift+C`, `copy_on_select`, `OSC 52`)**: Fixed `collectClipboardMimeWin32()` in `glfw/win32_window.c` where the clipboard data iterator protocol (`cd->get_data(mime, NULL, t)` initializes the iterator and returns an empty first chunk) caused an immediate early exit before reading any bytes, preventing all text/image copies from reaching the Windows clipboard. Also properly releases the iterator and retries `OpenClipboard()` briefly if another app temporarily holds the clipboard.
+
+---
+
 ## [v0.51.1.10] - 2026-12-11
 
 ### Fixed
