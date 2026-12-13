@@ -1,12 +1,12 @@
 {
-    "version": "0.51.1.13",
+    "version": "0.51.1.14",
     "description": "Native Windows 11 port of kitty — fast, feature-rich, GPU-accelerated terminal emulator",
     "homepage": "https://github.com/moliyu/kitty-windows",
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/moliyu/kitty-windows/releases/download/v0.51.1.13/kitty-windows-x86_64.zip",
-            "hash": "00b62daa5e67ad8559922f8e29eeeb0686ad3bcaecd82e33021e77f6bf8ed8f7"
+            "url": "https://github.com/moliyu/kitty-windows/releases/download/v0.51.1.14/kitty-windows-x86_64.zip",
+            "hash": "6ea037118e805108d6667ecb5539e3b55ea625ab78cc0342c5c06f02565b5188"
         }
     },
     "bin": [
