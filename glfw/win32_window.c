@@ -110,14 +110,40 @@ translateVkToGlfwKey(WPARAM vk, LPARAM lParam) {
     return 0;
 }
 
+static bool
+isImeComposingWin32(HWND hWnd) {
+    if (!hWnd) return false;
+    HIMC himc = ImmGetContext(hWnd);
+    if (!himc) return false;
+    LONG comp_bytes = ImmGetCompositionStringW(himc, GCS_COMPSTR, NULL, 0);
+    ImmReleaseContext(hWnd, himc);
+    return comp_bytes > 0;
+}
+
 static void
 dispatchKeyEventWin32(_GLFWwindow *window, WPARAM vk, LPARAM lParam, GLFWKeyAction action) {
-    // Ignore IME-intercepted key events; actual text arrives via WM_IME_COMPOSITION
-    if (vk == VK_PROCESSKEY) return;
+    int mods = getKeyModsWin32();
+    // Chinese/CJK IMEs (e.g. Microsoft Pinyin) intercept shortcut combos such as
+    // Ctrl+. (punctuation toggle) as VK_PROCESSKEY even in English mode or when
+    // no composition is active. Recover the underlying virtual key so terminal
+    // shortcuts (e.g. <C-.> in Neovim) still work when not actively composing.
+    if (vk == VK_PROCESSKEY) {
+        if ((mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SUPER)) &&
+            !isImeComposingWin32(window->win32.handle)) {
+            UINT real_vk = ImmGetVirtualKey(window->win32.handle);
+            if (real_vk == 0 || real_vk == VK_PROCESSKEY) {
+                UINT sc = (HIWORD(lParam) & 0xFF);
+                real_vk = MapVirtualKeyW(sc, MAPVK_VSC_TO_VK);
+            }
+            if (real_vk == 0 || real_vk == VK_PROCESSKEY) return;
+            vk = real_vk;
+        } else {
+            return;
+        }
+    }
 
     uint32_t key = translateVkToGlfwKey(vk, lParam);
     uint32_t shifted_key = 0;
-    int mods = getKeyModsWin32();
     char utf8[32] = {0};
     UINT scancode = (HIWORD(lParam) & 0xFF);
     HKL layout = GetKeyboardLayout(0);
@@ -475,6 +501,7 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
             bool is_repeat = (HIWORD(lParam) & KF_REPEAT) != 0;
             dispatchKeyEventWin32(window, wParam, lParam, is_repeat ? GLFW_REPEAT : GLFW_PRESS);
             if (uMsg == WM_SYSKEYDOWN && wParam == VK_F4) break; // Allow Alt+F4
+            if (wParam == VK_PROCESSKEY) break; // Let DefWindowProcW finish IME processing
             return 0;
         }
 
