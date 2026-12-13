@@ -8,6 +8,13 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.14] - 2026-12-13
+
+### Fixed
+- **Reliable window/tab/quit close button (`×`) on Windows**: Replaced the ConPTY `kitten.exe ask` floating overlay confirmation on Windows with a native Win32 `MessageBoxW` dialog (`_win32_confirm_dialog()` in `kitty/boss.py`, using `ctypes.PyDLL('user32')` to keep the GIL held during modal message pumping). Eliminates subprocess/ConPTY/overlay failure modes that could leave the `×` close button unresponsive, makes close confirmation instant (<1ms), and still closes idle shells immediately with no prompt.
+
+---
+
 ## [v0.51.1.13] - 2026-12-13
 
 ### Fixed

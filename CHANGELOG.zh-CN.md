@@ -8,6 +8,13 @@
 
 ---
 
+## [v0.51.1.14] - 2026-12-13
+
+### 修复
+- **彻底修复 Windows 窗口/标签页/退出关闭按钮（`×`）偶发无反应**：在 `kitty/boss.py` 中新增 `_win32_confirm_dialog()`（通过 `ctypes.PyDLL('user32')` 调用原生 Win32 `MessageBoxW` 并在模态消息循环期间保持 GIL），取代原先需要临时启动 `OpenConsole.exe` ConPTY 与 `kitten.exe ask` 浮动覆盖层的关闭确认链路。消除一切子进程/ConPTY/覆盖层异常导致的点 `×` 失效问题，确认框毫秒级弹出，空闲 Shell 依然直接秒关。
+
+---
+
 ## [v0.51.1.13] - 2026-12-13
 
 ### 修复
