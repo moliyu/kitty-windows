@@ -8,6 +8,13 @@
 
 ---
 
+## [v0.51.1.13] - 2026-12-13
+
+### 修复
+- **Windows 中文输入法下 `Ctrl + .` 等快捷键失效（如 Neovim `<C-.>`）**：更新 `glfw/win32_window.c` 中的 `dispatchKeyEventWin32()`，在未处于拼音组字状态且按下 `Ctrl` / `Alt` / `Super` 修饰键时，通过 `ImmGetVirtualKey()`（及硬件扫描码回退）还原被微软拼音等输入法拦截改写为 `VK_PROCESSKEY` 的原始按键，并将 `VK_PROCESSKEY` 交由 `DefWindowProcW` 收尾，保证正常中文输入不受影响。
+
+---
+
 ## [v0.51.1.12] - 2026-12-12
 
 ### 修复

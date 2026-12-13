@@ -8,6 +8,13 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.13] - 2026-12-13
+
+### Fixed
+- **`Ctrl + .` and other `Ctrl`/`Alt`/`Super` shortcuts intercepted by Windows CJK IMEs (e.g., `<C-.>` in Neovim)**: Updated `dispatchKeyEventWin32()` in `glfw/win32_window.c` to recover the underlying virtual key via `ImmGetVirtualKey()` (with hardware scancode fallback) when a modifier shortcut arrives as `VK_PROCESSKEY` while no IME composition is active, and forwarded `VK_PROCESSKEY` to `DefWindowProcW` so normal CJK input continues unaffected.
+
+---
+
 ## [v0.51.1.12] - 2026-12-12
 
 ### Fixed
