@@ -286,6 +286,30 @@ def suppress_unlink(path: str) -> None:
         os.unlink(path)
 
 
+def _win32_confirm_dialog(title: str, msg: str) -> bool:
+    """Show a native Win32 Yes/No confirmation dialog instead of spawning ConPTY kitten ask."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        from .utils import sgr_sanitizer_pat
+
+        clean_msg = sgr_sanitizer_pat().sub('', msg)
+        # Use PyDLL so the GIL stays held while MessageBoxW pumps window messages
+        # (WM_KILLFOCUS / WM_PAINT) synchronously into _glfwWindowProcWin32 on this thread.
+        user32 = ctypes.PyDLL('user32')
+        user32.GetActiveWindow.restype = wintypes.HWND
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        hwnd = user32.GetActiveWindow()
+        # MB_YESNO (0x4) | MB_ICONQUESTION (0x20) | MB_SETFOREGROUND (0x10000) | MB_DEFBUTTON1 (0x0)
+        res = user32.MessageBoxW(hwnd, clean_msg, title or 'kitty', 0x00010024)
+        return res in (0, 6)  # IDYES == 6; fail-open if MessageBoxW returns 0
+    except Exception as err:
+        log_error(f'Win32 confirmation dialog failed: {err}')
+        return True
+
+
 def remove_stale_unix_socket(socket_path: str) -> bool:
     """Remove the UNIX socket at socket_path if no process is listening on
     it, for example, because the kitty that created it was killed. Returns True
@@ -1711,10 +1735,14 @@ class Boss:
         x = get_options().confirm_os_window_close[0]
         num = num_active_windows if x < 0 else len(windows)
         needs_confirmation = x != 0 and num >= abs(x)
-        if not needs_confirmation or (is_windows and not os.path.exists(kitten_exe())):
+        if not needs_confirmation:
             self.close_tab_no_confirm(tab)
             return
         msg = msg or _('It has {} windows?').format(num)
+        if is_windows:
+            confirmed = _win32_confirm_dialog(_('Close tab?'), _('Are you sure you want to close this tab?') + ' ' + msg)
+            self.handle_close_tab_confirmation(confirmed, tab.id)
+            return
         if tab is not self.active_tab:
             tm = tab.tab_manager_ref()
             if tm is not None:
@@ -2741,8 +2769,14 @@ class Boss:
         q = get_options().confirm_os_window_close[0]
         num = num_active_windows if q < 0 else len(windows)
         needs_confirmation = tm is not None and q != 0 and num >= abs(q)
-        if not needs_confirmation or (is_windows and not os.path.exists(kitten_exe())):
+        if not needs_confirmation:
             self.mark_os_window_for_close(os_window_id)
+            return
+        if is_windows:
+            msg = msg or _('It has {} windows?').format(num)
+            msg = _('Are you sure you want to close this OS Window?') + ' ' + msg
+            confirmed = _win32_confirm_dialog(_('Close OS window'), msg)
+            self.handle_close_os_window_confirmation(confirmed, os_window_id)
             return
         if (modal := self.modal_popup_in(tm)) is not None:
             # A confirmation cannot be shown over a modal popup, it has to be answered first
@@ -2890,8 +2924,10 @@ class Boss:
         if not self._call_on_quit_watchers({'confirmed': False}):
             set_application_quit_request(NO_CLOSE_REQUESTED)
             return
-        if is_windows and not os.path.exists(kitten_exe()):
-            set_application_quit_request(IMPERATIVE_CLOSE_REQUESTED, cause)
+        if is_windows:
+            msg = msg or _('It has {} windows.').format(num)
+            confirmed = _win32_confirm_dialog(_('Quit kitty?'), _('Are you sure you want to quit kitty?') + ' ' + msg)
+            self.handle_quit_confirmation(confirmed)
             return
         msg = msg or _('It has {} windows.').format(num)
         w = self.confirm(_('Are you sure you want to quit kitty?') + ' ' + msg, self.handle_quit_confirmation, window=active_window, title=_('Quit kitty?'))
