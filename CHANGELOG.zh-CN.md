@@ -8,6 +8,13 @@
 
 ---
 
+## [v0.51.1.15] - 2026-12-15
+
+### 修复
+- **从开始菜单/资源管理器启动 kitty 时关闭按钮（`×`）无反应**：修复 `kitty/windows/launcher-win32.c` 在 Windows GUI 子系统（`-mwindows`）无父控制台启动时未绑定标准输入输出的问题，通过 `freopen("NUL", ...)` 确保嵌入式 Python 不会将 `sys.stdin`/`sys.stdout`/`sys.stderr` 初始化为 `None`，彻底根治有前台程序（如 `pi`、`nvim`、`wsl`）运行时点击 `×` 触发 `kitty/cli.py:surround()` 抛出 `AttributeError: 'NoneType' object has no attribute 'isatty'` 导致关闭流程静默中断的问题；同时在 `kitty/cli.py` 中补充 `sys.stdout is not None` 保护。
+
+---
+
 ## [v0.51.1.14] - 2026-12-13
 
 ### 修复

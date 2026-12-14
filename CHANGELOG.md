@@ -8,6 +8,13 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.15] - 2026-12-15
+
+### Fixed
+- **Close button (`×`) unresponsive when launched from Start Menu / Explorer**: Bound unbound `stdin`/`stdout`/`stderr` handles to `NUL` in `kitty/windows/launcher-win32.c` when `kitty.exe` (`-mwindows` GUI subsystem) is launched without a parent console, preventing embedded Python from initializing `sys.stdout = None` and crashing with `AttributeError: 'NoneType' object has no attribute 'isatty'` inside `kitty/cli.py:surround()` during `close_windows_with_confirmation_msg()`. Also added a `sys.stdout is not None` guard in `kitty/cli.py`.
+
+---
+
 ## [v0.51.1.14] - 2026-12-13
 
 ### Fixed
