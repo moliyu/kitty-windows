@@ -137,7 +137,7 @@ def go_options_for_seq(seq: 'OptionSpecSeq') -> Iterator[GoOption]:
 
 
 def surround(x: str, start: int, end: int) -> str:
-    if sys.stdout.isatty():
+    if sys.stdout is not None and sys.stdout.isatty():
         x = f'\033[{start}m{x}\033[{end}m'
     return x
 

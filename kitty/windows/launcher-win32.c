@@ -115,14 +115,25 @@ attach_parent_console_if_needed(void) {
     // the parent console so CLI flags like --version / --help print cleanly.
     // When double-clicked from Explorer / Start Menu, AttachConsole returns FALSE
     // and no extra console window is created.
+    HANDLE h_in = GetStdHandle(STD_INPUT_HANDLE);
     HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
     HANDLE h_err = GetStdHandle(STD_ERROR_HANDLE);
-    bool out_redirected = (h_out && h_out != INVALID_HANDLE_VALUE && GetFileType(h_out) != FILE_TYPE_UNKNOWN);
-    bool err_redirected = (h_err && h_err != INVALID_HANDLE_VALUE && GetFileType(h_err) != FILE_TYPE_UNKNOWN);
-    if (!out_redirected || !err_redirected) {
+    bool in_valid = (h_in && h_in != INVALID_HANDLE_VALUE && GetFileType(h_in) != FILE_TYPE_UNKNOWN);
+    bool out_valid = (h_out && h_out != INVALID_HANDLE_VALUE && GetFileType(h_out) != FILE_TYPE_UNKNOWN);
+    bool err_valid = (h_err && h_err != INVALID_HANDLE_VALUE && GetFileType(h_err) != FILE_TYPE_UNKNOWN);
+    if (!in_valid || !out_valid || !err_valid) {
         if (AttachConsole(ATTACH_PARENT_PROCESS)) {
-            if (!out_redirected) (void)freopen("CONOUT$", "w", stdout);
-            if (!err_redirected) (void)freopen("CONOUT$", "w", stderr);
+            if (!in_valid) (void)freopen("CONIN$", "r", stdin);
+            if (!out_valid) (void)freopen("CONOUT$", "w", stdout);
+            if (!err_valid) (void)freopen("CONOUT$", "w", stderr);
+        } else {
+            // GUI launch from Explorer / Start Menu with no parent console:
+            // bind unbound std streams to NUL so Python initializes real
+            // sys.stdin / sys.stdout / sys.stderr objects (never None),
+            // preventing AttributeError on sys.stdout.isatty() etc.
+            if (!in_valid) (void)freopen("NUL", "r", stdin);
+            if (!out_valid) (void)freopen("NUL", "w", stdout);
+            if (!err_valid) (void)freopen("NUL", "w", stderr);
         }
     }
 }
