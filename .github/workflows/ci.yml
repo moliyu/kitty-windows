@@ -46,7 +46,7 @@ jobs:
 
         steps:
           - name: Checkout source code
-            uses: actions/checkout@v7.0.1
+            uses: actions/checkout@v7
             with:
               fetch-depth: 10
               persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
               python-version: ${{ matrix.pyver }}
 
           - name: Install Go
-            uses: actions/setup-go@v7.1.0
+            uses: actions/setup-go@v7
             with:
               go-version-file: go.mod
 
@@ -74,7 +74,7 @@ jobs:
             CFLAGS: -funsigned-char
         steps:
           - name: Checkout source code
-            uses: actions/checkout@v7.0.1
+            uses: actions/checkout@v7
             with:
               fetch-depth: 0  # needed for :commit: docs role
               persist-credentials: false
@@ -91,7 +91,7 @@ jobs:
               python-version: "3.14"
 
           - name: Install Go
-            uses: actions/setup-go@v7.1.0
+            uses: actions/setup-go@v7
             with:
               go-version-file: go.mod
               cache: false
@@ -138,13 +138,13 @@ jobs:
             KITTY_SANITIZE: 1
         steps:
           - name: Checkout source code
-            uses: actions/checkout@v7.0.1
+            uses: actions/checkout@v7
             with:
               fetch-depth: 10
               persist-credentials: false
 
           - name: Install Go
-            uses: actions/setup-go@v7.1.0
+            uses: actions/setup-go@v7
             with:
               go-version-file: go.mod
 
@@ -159,7 +159,7 @@ jobs:
         runs-on: macos-latest
         steps:
           - name: Checkout source code
-            uses: actions/checkout@v7.0.1
+            uses: actions/checkout@v7
             with:
               fetch-depth: 0  # needed for :commit: docs role
               persist-credentials: false
@@ -170,7 +170,7 @@ jobs:
               python-version: "3.14"
 
           - name: Install Go
-            uses: actions/setup-go@v7.1.0
+            uses: actions/setup-go@v7
             with:
               go-version-file: go.mod
 
@@ -188,7 +188,7 @@ jobs:
         runs-on: ubuntu-latest
         steps:
           - name: Checkout source code
-            uses: actions/checkout@v7.0.1
+            uses: actions/checkout@v7
             with:
               fetch-depth: 10
               persist-credentials: false
@@ -197,7 +197,7 @@ jobs:
             run: sudo apt-get update && sudo apt-get install -y curl xz-utils build-essential git pkg-config libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libxkbcommon-x11-dev libfontconfig-dev libx11-xcb-dev libdbus-1-dev libfribidi-dev
 
           - name: Install Go
-            uses: actions/setup-go@v7.1.0
+            uses: actions/setup-go@v7
             with:
               go-version-file: go.mod
 
