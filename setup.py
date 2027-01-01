@@ -1965,6 +1965,42 @@ def build_kitty_slangc(args: Options, launcher_dir: str, bundle_type: str) -> st
     return dest
 
 
+def _write_win32_ico(png_paths: Sequence[str], ico_path: str) -> None:
+    images: list[tuple[int, int, bytes]] = []
+    for p in png_paths:
+        if not os.path.isfile(p):
+            continue
+        with open(p, 'rb') as f:
+            png = f.read()
+        w, h = struct.unpack('>II', png[16:24])
+        images.append((0 if w >= 256 else w, 0 if h >= 256 else h, png))
+    if not images:
+        return
+    header = struct.pack('<HHH', 0, 1, len(images))
+    offset = 6 + 16 * len(images)
+    entries = bytearray()
+    payload = bytearray()
+    for bw, bh, png in images:
+        entries.extend(struct.pack('<BBBBHHII', bw, bh, 0, 0, 1, 32, len(png), offset))
+        payload.extend(png)
+        offset += len(png)
+    with open(ico_path, 'wb') as f:
+        f.write(header + entries + payload)
+
+
+def _find_win32_windres() -> Optional[str]:
+    cc_dir = os.path.dirname(shutil.which(env.cc[0]) or '')
+    for name in ('windres', 'llvm-windres', 'x86_64-w64-mingw32-windres'):
+        if cc_dir:
+            cand = os.path.join(cc_dir, name + '.exe')
+            if os.path.isfile(cand):
+                return cand
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
 def build_launcher(args: Options, launcher_dir: str = '.', bundle_type: str = 'source') -> str:
     if is_windows:
         os.makedirs(launcher_dir, exist_ok=True)
@@ -1978,9 +2014,31 @@ def build_launcher(args: Options, launcher_dir: str = '.', bundle_type: str = 's
         args.compilation_database.add_command(
             f'Compiling {emphasis(src)} ...', cmd, partial(newer, obj, src), key=CompileKey(src, os.path.basename(obj)), keyfile=src
         )
-        link_cmd = env.cc + ['-mwindows', obj] + pylib + ['-lshell32', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic', '-o', dest]
+        link_objs = [obj]
+        windres = _find_win32_windres()
+        logo_pngs = [p for p in ('logo/kitty.png', 'logo/kitty-128.png') if os.path.isfile(p)]
+        if windres and logo_pngs:
+            ico_path = os.path.join(build_dir, 'kitty.ico')
+            if newer(ico_path, *logo_pngs):
+                _write_win32_ico(logo_pngs, ico_path)
+            rc_path = os.path.join(build_dir, 'kitty-launcher.rc')
+            rc_content = '1 ICON "kitty.ico"\n'
+            if not os.path.isfile(rc_path) or open(rc_path, encoding='utf-8').read() != rc_content:
+                with open(rc_path, 'w', encoding='utf-8') as f:
+                    f.write(rc_content)
+            res_obj = os.path.join(build_dir, 'launcher-win32-res.o')
+            res_cmd = [windres, '-I', build_dir, '-i', rc_path, '-O', 'coff', '-o', res_obj]
+            args.compilation_database.add_command(
+                f'Compiling {emphasis("kitty-launcher.rc")} ...',
+                res_cmd,
+                partial(newer, res_obj, rc_path, ico_path),
+                key=CompileKey(rc_path, os.path.basename(res_obj)),
+                keyfile=rc_path,
+            )
+            link_objs.append(res_obj)
+        link_cmd = env.cc + ['-mwindows'] + link_objs + pylib + ['-lshell32', '-Wl,-Bstatic', '-lssp', '-Wl,-Bdynamic', '-o', dest]
         args.compilation_database.add_command(
-            f'Linking {emphasis("kitty.exe")} ...', link_cmd, partial(newer, dest, obj), key=LinkKey('kitty.exe')
+            f'Linking {emphasis("kitty.exe")} ...', link_cmd, partial(newer, dest, *link_objs), key=LinkKey('kitty.exe')
         )
         args.compilation_database.build_all()
         return dest

@@ -99,6 +99,12 @@ _glfwPlatformInit(bool *supports_window_occlusion) {
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
     wc.lpfnWndProc = _glfwWindowProcWin32;
     wc.hInstance = _glfw.win32.instance;
+    wc.hIcon = (HICON)LoadImageW(_glfw.win32.instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+    if (!wc.hIcon) wc.hIcon = LoadIconW(NULL, IDI_APPLICATION);
+    wc.hIconSm = (HICON)LoadImageW(_glfw.win32.instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+    if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.lpszClassName = KITTY_WINDOW_CLASS;
     _glfw.win32.windowClassAtom = RegisterClassExW(&wc);
