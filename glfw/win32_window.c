@@ -12,9 +12,9 @@
 static const WCHAR *KITTY_WINDOW_CLASS_NAME = L"KittyGLFWWindowClass";
 static const WCHAR *KITTY_SURFACE_CLASS_NAME = L"KittyGLFWSurfaceClass";
 
-#define WIN32_TB_HEIGHT_DIP 32
+#define WIN32_TB_HEIGHT_DIP 34
 #define WIN32_TB_CAP_BTN_W_DIP 46
-#define WIN32_TB_ICON_SIZE_DIP 16
+#define WIN32_TB_ICON_SIZE_DIP 18
 #define WIN32_TB_MENU_COUNT 5
 
 #define WIN32_TB_HIT_NONE -1
@@ -117,8 +117,15 @@ win32BlendColor(COLORREF bg, COLORREF fg, int alpha255) {
 
 static HFONT
 win32CreateTitlebarFont(UINT dpi) {
+    NONCLIENTMETRICSW ncm = {0};
+    ncm.cbSize = sizeof(ncm);
+    if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0, dpi)) {
+        ncm.lfMenuFont.lfQuality = CLEARTYPE_QUALITY;
+        HFONT f = CreateFontIndirectW(&ncm.lfMenuFont);
+        if (f) return f;
+    }
     return CreateFontW(
-        -MulDiv(9, (int)dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        -MulDiv(9, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
         DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
 }
@@ -126,7 +133,7 @@ win32CreateTitlebarFont(UINT dpi) {
 static HFONT
 win32CreateCaptionGlyphFont(UINT dpi) {
     return CreateFontW(
-        -MulDiv(8, (int)dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        -MulDiv(10, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE, L"Segoe Fluent Icons");
 }
@@ -855,6 +862,7 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
                     suggested->bottom - suggested->top,
                     SWP_NOZORDER | SWP_NOACTIVATE);
             }
+            updateSurfaceLayoutWin32(window);
             _glfwInputWindowContentScale(window, xscale, yscale);
             return 0;
         }
