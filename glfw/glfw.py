@@ -130,7 +130,10 @@ def generate_wrappers(glfw_header: str) -> None:
     void glfwWaylandInjectMouseButton(int button, int action)
     void glfwWaylandInjectKey(int key, int action, int mods)
     void* glfwGetWin32Window(GLFWwindow* window)
+    void* glfwGetWin32SurfaceWindow(GLFWwindow* window)
     void* glfwGetWin32Instance(void)
+    void glfwSetWin32TitlebarColor(GLFWwindow* window, uint32_t rgb, bool is_dark)
+    void glfwSetWin32MenuActionCallback(GLFWwindow* window, GLFWwin32menuactionfun callback)
 """.splitlines():
         if line:
             functions.append(Function(line.strip(), check_fail=False))
@@ -166,6 +169,7 @@ typedef void (*GLFWwaylandframecallbackfunc)(unsigned long long id);
 typedef void (*GLFWDBusnotificationcreatedfun)(unsigned long long, uint32_t, void*);
 typedef void (*GLFWDBusnotificationactivatedfun)(uint32_t, int, const char*);
 typedef void (*GLFWDBussessionstatefun)(uint32_t);
+typedef void (*GLFWwin32menuactionfun)(GLFWwindow*, const char*);
 {}
 
 const char* load_glfw(const char* path);

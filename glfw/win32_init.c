@@ -62,6 +62,33 @@ _glfwApplyWindowDarkModeWin32(HWND hwnd, bool dark) {
     DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &use_dark, sizeof(use_dark));
 }
 
+void
+_glfwSetAppDarkModeMenusWin32(bool dark) {
+    typedef int (WINAPI *PFN_SetPreferredAppMode)(int);
+    typedef void (WINAPI *PFN_FlushMenuThemes)(void);
+    static PFN_SetPreferredAppMode set_mode = NULL;
+    static PFN_FlushMenuThemes flush_menus = NULL;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        HMODULE ux = LoadLibraryW(L"uxtheme.dll");
+        if (ux) {
+            set_mode = (PFN_SetPreferredAppMode)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(135));
+            flush_menus = (PFN_FlushMenuThemes)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(136));
+        }
+    }
+    // 2 = ForceDark, 3 = ForceLight (Windows 10 1903+ / Windows 11)
+    if (set_mode) set_mode(dark ? 2 : 3);
+    if (flush_menus) flush_menus();
+}
+
+LRESULT CALLBACK
+_glfwSurfaceWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    if (uMsg == WM_NCHITTEST) return HTTRANSPARENT;
+    if (uMsg == WM_ERASEBKGND) return TRUE;
+    return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+}
+
 static LRESULT CALLBACK
 helperWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     if (uMsg == WM_KITTY_WAKEUP) {
@@ -113,6 +140,16 @@ _glfwPlatformInit(bool *supports_window_occlusion) {
         return false;
     }
 
+    WNDCLASSEXW swc = {0};
+    swc.cbSize = sizeof(swc);
+    swc.style = CS_OWNDC;
+    swc.lpfnWndProc = _glfwSurfaceWindowProcWin32;
+    swc.hInstance = _glfw.win32.instance;
+    swc.lpszClassName = L"KittyGLFWSurfaceClass";
+    _glfw.win32.surfaceClassAtom = RegisterClassExW(&swc);
+
+    _glfwSetAppDarkModeMenusWin32(_glfwIsSystemDarkModeWin32());
+
     WNDCLASSEXW hwc = {0};
     hwc.cbSize = sizeof(hwc);
     hwc.lpfnWndProc = helperWindowProc;
@@ -149,6 +186,10 @@ _glfwPlatformTerminate(void) {
         _glfw.win32.helperWindowHandle = NULL;
     }
     UnregisterClassW(L"KittyGLFWHelperClass", _glfw.win32.instance);
+    if (_glfw.win32.surfaceClassAtom) {
+        UnregisterClassW(L"KittyGLFWSurfaceClass", _glfw.win32.instance);
+        _glfw.win32.surfaceClassAtom = 0;
+    }
     if (_glfw.win32.windowClassAtom) {
         UnregisterClassW(KITTY_WINDOW_CLASS, _glfw.win32.instance);
         _glfw.win32.windowClassAtom = 0;
@@ -168,9 +209,38 @@ glfwGetWin32Window(GLFWwindow *handle) {
 }
 
 GLFWAPI void *
+glfwGetWin32SurfaceWindow(GLFWwindow *handle) {
+    _GLFWwindow *window = (_GLFWwindow *)handle;
+    _GLFW_REQUIRE_INIT_OR_RETURN(NULL);
+    if (!window) return NULL;
+    return window->win32.surfaceHandle ? (void *)window->win32.surfaceHandle : (void *)window->win32.handle;
+}
+
+GLFWAPI void *
 glfwGetWin32Instance(void) {
     _GLFW_REQUIRE_INIT_OR_RETURN(NULL);
     return (void *)_glfw.win32.instance;
+}
+
+GLFWAPI void
+glfwSetWin32TitlebarColor(GLFWwindow *handle, uint32_t rgb, bool is_dark) {
+    _GLFWwindow *window = (_GLFWwindow *)handle;
+    _GLFW_REQUIRE_INIT();
+    if (!window) return;
+    window->win32.titlebarColor = rgb;
+    window->win32.titlebarDark = is_dark;
+    window->win32.titlebarColorSet = true;
+    _glfwApplyWindowDarkModeWin32(window->win32.handle, is_dark);
+    _glfwSetAppDarkModeMenusWin32(is_dark);
+    _glfwInvalidateTitlebarWin32(window);
+}
+
+GLFWAPI void
+glfwSetWin32MenuActionCallback(GLFWwindow *handle, void (*callback)(GLFWwindow *, const char *)) {
+    _GLFWwindow *window = (_GLFWwindow *)handle;
+    _GLFW_REQUIRE_INIT();
+    if (!window) return;
+    window->win32.menuActionCallback = callback;
 }
 
 GLFWAPI bool

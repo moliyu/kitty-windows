@@ -1801,6 +1801,7 @@ typedef void (*GLFWwaylandframecallbackfunc)(unsigned long long id);
 typedef void (*GLFWDBusnotificationcreatedfun)(unsigned long long, uint32_t, void*);
 typedef void (*GLFWDBusnotificationactivatedfun)(uint32_t, int, const char*);
 typedef void (*GLFWDBussessionstatefun)(uint32_t);
+typedef void (*GLFWwin32menuactionfun)(GLFWwindow*, const char*);
 typedef int (*glfwInit_func)(monotonic_t, bool*);
 GFW_EXTERN glfwInit_func glfwInit_impl;
 #define glfwInit glfwInit_impl
@@ -2593,8 +2594,20 @@ typedef void* (*glfwGetWin32Window_func)(GLFWwindow*);
 GFW_EXTERN glfwGetWin32Window_func glfwGetWin32Window_impl;
 #define glfwGetWin32Window glfwGetWin32Window_impl
 
+typedef void* (*glfwGetWin32SurfaceWindow_func)(GLFWwindow*);
+GFW_EXTERN glfwGetWin32SurfaceWindow_func glfwGetWin32SurfaceWindow_impl;
+#define glfwGetWin32SurfaceWindow glfwGetWin32SurfaceWindow_impl
+
 typedef void* (*glfwGetWin32Instance_func)(void);
 GFW_EXTERN glfwGetWin32Instance_func glfwGetWin32Instance_impl;
 #define glfwGetWin32Instance glfwGetWin32Instance_impl
+
+typedef void (*glfwSetWin32TitlebarColor_func)(GLFWwindow*, uint32_t, bool);
+GFW_EXTERN glfwSetWin32TitlebarColor_func glfwSetWin32TitlebarColor_impl;
+#define glfwSetWin32TitlebarColor glfwSetWin32TitlebarColor_impl
+
+typedef void (*glfwSetWin32MenuActionCallback_func)(GLFWwindow*, GLFWwin32menuactionfun);
+GFW_EXTERN glfwSetWin32MenuActionCallback_func glfwSetWin32MenuActionCallback_impl;
+#define glfwSetWin32MenuActionCallback glfwSetWin32MenuActionCallback_impl
 
 const char* load_glfw(const char* path);

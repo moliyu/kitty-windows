@@ -50,7 +50,12 @@ native_window_for_gpu(GLFWwindow *w, GPUNativeWindow *ans) {
 #ifdef __APPLE__
     *ans = (GPUNativeWindow){.platform = GPU_PLATFORM_COCOA, .handle = w ? glfwGetCocoaView(w) : NULL};
 #elif defined(_WIN32)
-    *ans = (GPUNativeWindow){.platform = GPU_PLATFORM_WIN32, .display = glfwGetWin32Instance ? glfwGetWin32Instance() : NULL, .handle = (w && glfwGetWin32Window) ? glfwGetWin32Window(w) : NULL};
+    void *surface_hwnd = NULL;
+    if (w) {
+        if (glfwGetWin32SurfaceWindow) surface_hwnd = glfwGetWin32SurfaceWindow(w);
+        else if (glfwGetWin32Window) surface_hwnd = glfwGetWin32Window(w);
+    }
+    *ans = (GPUNativeWindow){.platform = GPU_PLATFORM_WIN32, .display = glfwGetWin32Instance ? glfwGetWin32Instance() : NULL, .handle = surface_hwnd};
 #else
     if (global_state.is_wayland) {
         *ans = (GPUNativeWindow){.platform = GPU_PLATFORM_WAYLAND, .display = glfwGetWaylandDisplay(), .handle = w ? glfwGetWaylandWindow(w) : NULL};
@@ -374,6 +379,17 @@ window_pos_callback(GLFWwindow *window, int x UNUSED, int y UNUSED) {
 #endif
     global_state.callback_os_window = NULL;
 }
+
+#ifdef _WIN32
+static void
+win32_menu_action_callback(GLFWwindow *window, const char *action) {
+    if (!action || !action[0]) return;
+    if (set_callback_window(window)) {
+        call_boss(combine, "s", action);
+        global_state.callback_os_window = NULL;
+    }
+}
+#endif
 
 static void
 window_close_callback(GLFWwindow *window) {
@@ -2226,6 +2242,7 @@ apply_window_chrome_state(GLFWwindow *w, WindowChromeState new_state, int width,
                 uint32_t caption_color = (b << 16) | (g << 8) | r;
                 dwm_set_attr(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &use_dark, sizeof(use_dark));
                 dwm_set_attr(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption_color, sizeof(caption_color));
+                if (glfwSetWin32TitlebarColor) glfwSetWin32TitlebarColor(w, new_state.color, use_dark != 0);
             }
         }
     }
@@ -2816,6 +2833,8 @@ create_os_window(PyObject UNUSED *self, PyObject *args, PyObject *kw) {
     if (OPT(macos_option_as_alt)) glfwSetCocoaTextInputFilter(glfw_window, filter_option);
     glfwSetCocoaToggleFullscreenIntercept(glfw_window, intercept_cocoa_fullscreen);
     glfwCocoaSetWindowResizeCallback(glfw_window, cocoa_os_window_resized);
+#elif defined(_WIN32)
+    if (glfwSetWin32MenuActionCallback) glfwSetWin32MenuActionCallback(glfw_window, win32_menu_action_callback);
 #endif
     send_prerendered_sprites_for_window(w);
     if (logo.pixels && logo.width && logo.height && (!lsc || !global_state.is_wayland)) glfwSetWindowIcon(glfw_window, 1, &logo);

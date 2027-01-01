@@ -10,6 +10,417 @@
 #include <string.h>
 
 static const WCHAR *KITTY_WINDOW_CLASS_NAME = L"KittyGLFWWindowClass";
+static const WCHAR *KITTY_SURFACE_CLASS_NAME = L"KittyGLFWSurfaceClass";
+
+#define WIN32_TB_HEIGHT_DIP 32
+#define WIN32_TB_CAP_BTN_W_DIP 46
+#define WIN32_TB_ICON_SIZE_DIP 16
+#define WIN32_TB_MENU_COUNT 5
+
+#define WIN32_TB_HIT_NONE -1
+#define WIN32_TB_HIT_MIN 100
+#define WIN32_TB_HIT_MAX 101
+#define WIN32_TB_HIT_CLOSE 102
+#define WIN32_TB_HIT_ICON 103
+
+typedef struct Win32MenuEntry {
+    const WCHAR *label;
+    const char *action; // NULL = separator; "__win32_min__" / "__win32_max__" = native window cmd
+} Win32MenuEntry;
+
+static const WCHAR *WIN32_MENU_TITLES[WIN32_TB_MENU_COUNT] = {
+    L"File", L"Edit", L"View", L"Window", L"Help"
+};
+
+static const Win32MenuEntry WIN32_MENU_FILE[] = {
+    {L"New OS Window\tCtrl+Shift+N", "new_os_window"},
+    {L"New Tab\tCtrl+Shift+T", "new_tab"},
+    {L"New Split Window\tCtrl+Shift+Enter", "new_window"},
+    {NULL, NULL},
+    {L"Edit Config...\tCtrl+Shift+F2", "edit_config_file"},
+    {L"Reload Config\tCtrl+Shift+F5", "load_config_file"},
+    {L"Debug Config", "debug_config"},
+    {NULL, NULL},
+    {L"Close Window\tCtrl+Shift+W", "close_window"},
+    {L"Close Tab\tCtrl+Shift+Q", "close_tab"},
+    {L"Quit kitty", "quit"},
+};
+
+static const Win32MenuEntry WIN32_MENU_EDIT[] = {
+    {L"Copy\tCtrl+Shift+C", "copy_to_clipboard"},
+    {L"Paste\tCtrl+Shift+V", "paste_from_clipboard"},
+    {NULL, NULL},
+    {L"View Scrollback\tCtrl+Shift+H", "show_scrollback"},
+    {L"Clear Scrollback", "clear_terminal scrollback active"},
+    {L"Reset Terminal", "clear_terminal reset active"},
+};
+
+static const Win32MenuEntry WIN32_MENU_VIEW[] = {
+    {L"Increase Font Size\tCtrl+Shift+=", "change_font_size all +2.0"},
+    {L"Decrease Font Size\tCtrl+Shift+-", "change_font_size all -2.0"},
+    {L"Reset Font Size\tCtrl+Shift+Backspace", "change_font_size all 0"},
+    {NULL, NULL},
+    {L"Toggle Full Screen\tF11", "toggle_fullscreen"},
+    {L"Next Layout\tCtrl+Shift+L", "next_layout"},
+};
+
+static const Win32MenuEntry WIN32_MENU_WINDOW[] = {
+    {L"Previous Tab\tCtrl+Shift+Left", "previous_tab"},
+    {L"Next Tab\tCtrl+Shift+Right", "next_tab"},
+    {L"Move Tab to New Window", "detach_tab"},
+    {NULL, NULL},
+    {L"Minimize", "__win32_min__"},
+    {L"Maximize / Restore", "__win32_max__"},
+};
+
+static const Win32MenuEntry WIN32_MENU_HELP[] = {
+    {L"kitty Documentation", "open_url https://sw.kovidgoyal.net/kitty/"},
+    {L"kitty-windows Releases", "open_url https://github.com/moliyu/kitty-windows/releases"},
+};
+
+typedef struct Win32TitlebarLayout {
+    int height;
+    RECT iconRect;
+    RECT menuRects[WIN32_TB_MENU_COUNT];
+    int visibleMenus;
+    RECT titleRect;
+    RECT minRect;
+    RECT maxRect;
+    RECT closeRect;
+} Win32TitlebarLayout;
+
+static UINT
+win32WindowDpi(HWND hwnd) {
+    UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
+    return dpi ? dpi : 96;
+}
+
+static bool
+win32HasCustomTitlebar(const _GLFWwindow *window) {
+    return window && window->decorated && !window->win32.fullscreen;
+}
+
+static int
+win32TitlebarHeight(const _GLFWwindow *window) {
+    if (!win32HasCustomTitlebar(window)) return 0;
+    return MulDiv(WIN32_TB_HEIGHT_DIP, (int)win32WindowDpi(window->win32.handle), 96);
+}
+
+static COLORREF
+win32BlendColor(COLORREF bg, COLORREF fg, int alpha255) {
+    int inv = 255 - alpha255;
+    int r = (GetRValue(bg) * inv + GetRValue(fg) * alpha255) / 255;
+    int g = (GetGValue(bg) * inv + GetGValue(fg) * alpha255) / 255;
+    int b = (GetBValue(bg) * inv + GetBValue(fg) * alpha255) / 255;
+    return RGB(r, g, b);
+}
+
+static HFONT
+win32CreateTitlebarFont(UINT dpi) {
+    return CreateFontW(
+        -MulDiv(9, (int)dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+        DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+}
+
+static HFONT
+win32CreateCaptionGlyphFont(UINT dpi) {
+    return CreateFontW(
+        -MulDiv(8, (int)dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+        DEFAULT_PITCH | FF_DONTCARE, L"Segoe Fluent Icons");
+}
+
+static void
+computeTitlebarLayoutWin32(const _GLFWwindow *window, int clientW, Win32TitlebarLayout *out) {
+    memset(out, 0, sizeof(*out));
+    int tbH = win32TitlebarHeight(window);
+    out->height = tbH;
+    if (tbH <= 0 || clientW <= 0) return;
+
+    UINT dpi = win32WindowDpi(window->win32.handle);
+    int capW = MulDiv(WIN32_TB_CAP_BTN_W_DIP, (int)dpi, 96);
+    int iconSz = MulDiv(WIN32_TB_ICON_SIZE_DIP, (int)dpi, 96);
+    int padL = MulDiv(10, (int)dpi, 96);
+    int iconGap = MulDiv(8, (int)dpi, 96);
+    int menuPadX = MulDiv(8, (int)dpi, 96);
+    int menuGap = MulDiv(2, (int)dpi, 96);
+
+    out->closeRect = (RECT){clientW - capW, 0, clientW, tbH};
+    out->maxRect = (RECT){clientW - 2 * capW, 0, clientW - capW, tbH};
+    out->minRect = (RECT){clientW - 3 * capW, 0, clientW - 2 * capW, tbH};
+    int rightLimit = out->minRect.left - MulDiv(8, (int)dpi, 96);
+
+    int iconY = (tbH - iconSz) / 2;
+    out->iconRect = (RECT){padL, iconY, padL + iconSz, iconY + iconSz};
+    int x = out->iconRect.right + iconGap;
+
+    HDC hdc = GetDC(window->win32.handle);
+    HFONT font = win32CreateTitlebarFont(dpi);
+    HFONT oldFont = hdc ? (HFONT)SelectObject(hdc, font) : NULL;
+
+    for (int i = 0; i < WIN32_TB_MENU_COUNT; i++) {
+        SIZE sz = {MulDiv(36, (int)dpi, 96), tbH};
+        if (hdc) {
+            GetTextExtentPoint32W(hdc, WIN32_MENU_TITLES[i], (int)wcslen(WIN32_MENU_TITLES[i]), &sz);
+        }
+        int itemW = sz.cx + 2 * menuPadX;
+        if (x + itemW > rightLimit) break;
+        out->menuRects[i] = (RECT){x, 0, x + itemW, tbH};
+        out->visibleMenus = i + 1;
+        x += itemW + menuGap;
+    }
+
+    if (hdc) {
+        if (oldFont) SelectObject(hdc, oldFont);
+        ReleaseDC(window->win32.handle, hdc);
+    }
+    if (font) DeleteObject(font);
+
+    int titleLeft = x + MulDiv(10, (int)dpi, 96);
+    if (titleLeft < rightLimit) {
+        out->titleRect = (RECT){titleLeft, 0, rightLimit, tbH};
+    }
+}
+
+static int
+hitTestTitlebarItemWin32(const Win32TitlebarLayout *lay, int x, int y) {
+    if (lay->height <= 0 || y < 0 || y >= lay->height) return WIN32_TB_HIT_NONE;
+    POINT pt = {x, y};
+    if (PtInRect(&lay->closeRect, pt)) return WIN32_TB_HIT_CLOSE;
+    if (PtInRect(&lay->maxRect, pt)) return WIN32_TB_HIT_MAX;
+    if (PtInRect(&lay->minRect, pt)) return WIN32_TB_HIT_MIN;
+    RECT iconHit = {0, 0, lay->iconRect.right + 4, lay->height};
+    if (PtInRect(&iconHit, pt)) return WIN32_TB_HIT_ICON;
+    for (int i = 0; i < lay->visibleMenus; i++) {
+        if (PtInRect(&lay->menuRects[i], pt)) return i;
+    }
+    return WIN32_TB_HIT_NONE;
+}
+
+void
+_glfwInvalidateTitlebarWin32(_GLFWwindow *window) {
+    if (!window || !window->win32.handle) return;
+    int tbH = win32TitlebarHeight(window);
+    if (tbH <= 0) return;
+    RECT client = {0};
+    GetClientRect(window->win32.handle, &client);
+    RECT tbRect = {0, 0, client.right, tbH};
+    InvalidateRect(window->win32.handle, &tbRect, FALSE);
+}
+
+static void
+updateSurfaceLayoutWin32(_GLFWwindow *window) {
+    if (!window || !window->win32.handle) return;
+    RECT client = {0};
+    GetClientRect(window->win32.handle, &client);
+    int clientW = client.right - client.left;
+    int clientH = client.bottom - client.top;
+    int tbH = win32TitlebarHeight(window);
+    int surfW = clientW > 0 ? clientW : 1;
+    int surfH = (clientH - tbH) > 0 ? (clientH - tbH) : 1;
+
+    if (window->win32.surfaceHandle) {
+        SetWindowPos(
+            window->win32.surfaceHandle, NULL,
+            0, tbH, surfW, surfH,
+            SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    if (surfW != window->win32.width || surfH != window->win32.height) {
+        window->win32.width = surfW;
+        window->win32.height = surfH;
+        _glfwInputFramebufferSize(window, surfW, surfH);
+        _glfwInputWindowSize(window, surfW, surfH);
+    }
+    _glfwInvalidateTitlebarWin32(window);
+}
+
+static void
+paintTitlebarWin32(_GLFWwindow *window, HDC hdc, int clientW) {
+    int tbH = win32TitlebarHeight(window);
+    if (tbH <= 0 || clientW <= 0) return;
+
+    UINT dpi = win32WindowDpi(window->win32.handle);
+    Win32TitlebarLayout lay;
+    computeTitlebarLayoutWin32(window, clientW, &lay);
+
+    bool isDark = window->win32.titlebarColorSet ? window->win32.titlebarDark : _glfwIsSystemDarkModeWin32();
+    COLORREF bg;
+    if (window->win32.titlebarColorSet) {
+        uint32_t c = window->win32.titlebarColor;
+        bg = RGB((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
+    } else {
+        bg = isDark ? RGB(30, 30, 30) : RGB(243, 243, 243);
+    }
+    COLORREF fg = isDark ? RGB(238, 238, 238) : RGB(28, 28, 28);
+    COLORREF fgDim = win32BlendColor(bg, fg, window->win32.titlebarFocused ? 185 : 120);
+    COLORREF hoverBg = win32BlendColor(bg, fg, 26);
+    COLORREF activeBg = win32BlendColor(bg, fg, 44);
+    COLORREF borderCol = win32BlendColor(bg, fg, 24);
+
+    HDC memDC = CreateCompatibleDC(hdc);
+    HBITMAP memBmp = CreateCompatibleBitmap(hdc, clientW, tbH);
+    HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, memBmp);
+
+    RECT fullRect = {0, 0, clientW, tbH};
+    HBRUSH bgBrush = CreateSolidBrush(bg);
+    FillRect(memDC, &fullRect, bgBrush);
+    DeleteObject(bgBrush);
+
+    // Subtle 1px bottom separator
+    RECT sepRect = {0, tbH - 1, clientW, tbH};
+    HBRUSH sepBrush = CreateSolidBrush(borderCol);
+    FillRect(memDC, &sepRect, sepBrush);
+    DeleteObject(sepBrush);
+
+    // App icon
+    HICON icon = window->win32.smallIcon;
+    if (!icon) icon = (HICON)(ULONG_PTR)GetClassLongPtrW(window->win32.handle, GCLP_HICONSM);
+    if (!icon) icon = (HICON)(ULONG_PTR)GetClassLongPtrW(window->win32.handle, GCLP_HICON);
+    if (icon) {
+        DrawIconEx(
+            memDC,
+            lay.iconRect.left, lay.iconRect.top,
+            icon,
+            lay.iconRect.right - lay.iconRect.left,
+            lay.iconRect.bottom - lay.iconRect.top,
+            0, NULL, DI_NORMAL);
+    }
+
+    // Menu labels
+    SetBkMode(memDC, TRANSPARENT);
+    HFONT uiFont = win32CreateTitlebarFont(dpi);
+    HFONT oldFont = (HFONT)SelectObject(memDC, uiFont);
+    int pillPadY = MulDiv(4, (int)dpi, 96);
+    int pillRad = MulDiv(6, (int)dpi, 96);
+
+    for (int i = 0; i < lay.visibleMenus; i++) {
+        bool active = (window->win32.titlebarActiveMenu == i);
+        bool hovered = (window->win32.titlebarHoverItem == i);
+        if (active || hovered) {
+            HBRUSH b = CreateSolidBrush(active ? activeBg : hoverBg);
+            HPEN p = CreatePen(PS_NULL, 0, 0);
+            HBRUSH ob = (HBRUSH)SelectObject(memDC, b);
+            HPEN op = (HPEN)SelectObject(memDC, p);
+            RoundRect(
+                memDC,
+                lay.menuRects[i].left, lay.menuRects[i].top + pillPadY,
+                lay.menuRects[i].right, lay.menuRects[i].bottom - pillPadY,
+                pillRad, pillRad);
+            SelectObject(memDC, ob);
+            SelectObject(memDC, op);
+            DeleteObject(b);
+            DeleteObject(p);
+        }
+        SetTextColor(memDC, (active || hovered || window->win32.titlebarFocused) ? fg : fgDim);
+        RECT tr = lay.menuRects[i];
+        DrawTextW(memDC, WIN32_MENU_TITLES[i], -1, &tr, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+    }
+
+    // Window title
+    if (lay.titleRect.right > lay.titleRect.left + 20) {
+        WCHAR titleBuf[256] = {0};
+        if (GetWindowTextW(window->win32.handle, titleBuf, (int)arraysz(titleBuf)) > 0) {
+            SetTextColor(memDC, fgDim);
+            RECT tr = lay.titleRect;
+            DrawTextW(memDC, titleBuf, -1, &tr, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
+    }
+
+    // Windows 11 caption buttons
+    HFONT glyphFont = win32CreateCaptionGlyphFont(dpi);
+    SelectObject(memDC, glyphFont);
+    const bool isMax = IsZoomed(window->win32.handle) != 0;
+    const struct { RECT r; int id; const WCHAR *glyph; } btns[3] = {
+        {lay.minRect, WIN32_TB_HIT_MIN, L"\xE921"},
+        {lay.maxRect, WIN32_TB_HIT_MAX, isMax ? L"\xE923" : L"\xE922"},
+        {lay.closeRect, WIN32_TB_HIT_CLOSE, L"\xE8BB"},
+    };
+    for (int i = 0; i < 3; i++) {
+        bool hov = (window->win32.titlebarHoverItem == btns[i].id);
+        if (hov) {
+            COLORREF btnBg = (btns[i].id == WIN32_TB_HIT_CLOSE) ? RGB(196, 43, 28) : hoverBg;
+            HBRUSH bb = CreateSolidBrush(btnBg);
+            FillRect(memDC, &btns[i].r, bb);
+            DeleteObject(bb);
+        }
+        SetTextColor(memDC, (hov && btns[i].id == WIN32_TB_HIT_CLOSE) ? RGB(255, 255, 255)
+            : (window->win32.titlebarFocused || hov ? fg : fgDim));
+        RECT br = btns[i].r;
+        DrawTextW(memDC, btns[i].glyph, 1, &br, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+    }
+
+    SelectObject(memDC, oldFont);
+    DeleteObject(glyphFont);
+    DeleteObject(uiFont);
+
+    BitBlt(hdc, 0, 0, clientW, tbH, memDC, 0, 0, SRCCOPY);
+    SelectObject(memDC, oldBmp);
+    DeleteObject(memBmp);
+    DeleteDC(memDC);
+}
+
+static void
+openTitlebarMenuWin32(_GLFWwindow *window, int menuIdx) {
+    if (!window || menuIdx < 0 || menuIdx >= WIN32_TB_MENU_COUNT) return;
+    HWND hwnd = window->win32.handle;
+    RECT client = {0};
+    GetClientRect(hwnd, &client);
+    Win32TitlebarLayout lay;
+    computeTitlebarLayoutWin32(window, client.right - client.left, &lay);
+    if (menuIdx >= lay.visibleMenus) return;
+
+    const Win32MenuEntry *entries = NULL;
+    size_t count = 0;
+    switch (menuIdx) {
+        case 0: entries = WIN32_MENU_FILE; count = arraysz(WIN32_MENU_FILE); break;
+        case 1: entries = WIN32_MENU_EDIT; count = arraysz(WIN32_MENU_EDIT); break;
+        case 2: entries = WIN32_MENU_VIEW; count = arraysz(WIN32_MENU_VIEW); break;
+        case 3: entries = WIN32_MENU_WINDOW; count = arraysz(WIN32_MENU_WINDOW); break;
+        case 4: entries = WIN32_MENU_HELP; count = arraysz(WIN32_MENU_HELP); break;
+        default: return;
+    }
+
+    HMENU hMenu = CreatePopupMenu();
+    if (!hMenu) return;
+    for (size_t i = 0; i < count; i++) {
+        if (!entries[i].label) {
+            AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+        } else {
+            AppendMenuW(hMenu, MF_STRING, (UINT_PTR)(i + 1), entries[i].label);
+        }
+    }
+
+    POINT pt = {lay.menuRects[menuIdx].left, lay.height};
+    ClientToScreen(hwnd, &pt);
+
+    window->win32.titlebarActiveMenu = menuIdx;
+    _glfwInvalidateTitlebarWin32(window);
+    UpdateWindow(hwnd);
+
+    UINT cmd = TrackPopupMenuEx(
+        hMenu,
+        TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
+        pt.x, pt.y, hwnd, NULL);
+    DestroyMenu(hMenu);
+
+    window->win32.titlebarActiveMenu = WIN32_TB_HIT_NONE;
+    window->win32.titlebarHoverItem = WIN32_TB_HIT_NONE;
+    _glfwInvalidateTitlebarWin32(window);
+
+    if (cmd >= 1 && cmd <= count) {
+        const char *action = entries[cmd - 1].action;
+        if (!action) return;
+        if (strcmp(action, "__win32_min__") == 0) {
+            ShowWindow(hwnd, SW_MINIMIZE);
+        } else if (strcmp(action, "__win32_max__") == 0) {
+            ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+        } else if (window->win32.menuActionCallback) {
+            window->win32.menuActionCallback((GLFWwindow *)window, action);
+        }
+    }
+}
 
 static DWORD
 getWindowStyle(const _GLFWwindow *window) {
@@ -315,14 +726,67 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
             }
             DragFinish(hDrop);
             if (window->win32.dropUriList && window->win32.dropUriListLen > 0) {
+                int tbH = win32TitlebarHeight(window);
+                int dropY = pt.y >= tbH ? (pt.y - tbH) : 0;
                 const char *mimes[1] = {"text/uri-list"};
                 window->drop_operation.preferred = GLFW_DRAG_OPERATION_COPY;
                 window->drop_operation.allowed = GLFW_DRAG_OPERATION_COPY;
                 window->drop_operation.source_actions = GLFW_DRAG_OPERATION_COPY;
-                _glfwInputDropEvent(window, GLFW_DROP_ENTER, (double)pt.x, (double)pt.y, mimes, 1, false);
-                _glfwInputDropEvent(window, GLFW_DROP_DROP, (double)pt.x, (double)pt.y, mimes, 1, false);
+                _glfwInputDropEvent(window, GLFW_DROP_ENTER, (double)pt.x, (double)dropY, mimes, 1, false);
+                _glfwInputDropEvent(window, GLFW_DROP_DROP, (double)pt.x, (double)dropY, mimes, 1, false);
             }
             return 0;
+        }
+
+        case WM_NCCALCSIZE: {
+            if (wParam == TRUE && win32HasCustomTitlebar(window)) {
+                NCCALCSIZE_PARAMS *params = (NCCALCSIZE_PARAMS *)lParam;
+                UINT dpi = win32WindowDpi(hWnd);
+                int fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                int fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                params->rgrc[0].left += fx;
+                params->rgrc[0].right -= fx;
+                params->rgrc[0].bottom -= fy;
+                if (IsZoomed(hWnd)) {
+                    params->rgrc[0].top += fy;
+                }
+                return 0;
+            }
+            break;
+        }
+
+        case WM_NCHITTEST: {
+            if (win32HasCustomTitlebar(window)) {
+                POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                ScreenToClient(hWnd, &pt);
+                RECT client = {0};
+                GetClientRect(hWnd, &client);
+                int clientW = client.right - client.left;
+                int clientH = client.bottom - client.top;
+                UINT dpi = win32WindowDpi(hWnd);
+                int tbH = win32TitlebarHeight(window);
+
+                if (!IsZoomed(hWnd) && window->resizable) {
+                    int border = MulDiv(6, (int)dpi, 96);
+                    if (pt.y >= 0 && pt.y < border) {
+                        if (pt.x >= 0 && pt.x < border) return HTTOPLEFT;
+                        if (pt.x >= clientW - border && pt.x < clientW) return HTTOPRIGHT;
+                        if (pt.x >= 0 && pt.x < clientW) return HTTOP;
+                    }
+                }
+                if (pt.y >= 0 && pt.y < tbH && pt.x >= 0 && pt.x < clientW) {
+                    Win32TitlebarLayout lay;
+                    computeTitlebarLayoutWin32(window, clientW, &lay);
+                    if (hitTestTitlebarItemWin32(&lay, pt.x, pt.y) != WIN32_TB_HIT_NONE) {
+                        return HTCLIENT;
+                    }
+                    return HTCAPTION;
+                }
+                if (pt.x >= 0 && pt.x < clientW && pt.y >= tbH && pt.y < clientH) {
+                    return HTCLIENT;
+                }
+            }
+            break;
         }
 
         case WM_CLOSE:
@@ -330,10 +794,15 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
             return 0;
 
         case WM_SETFOCUS:
+            window->win32.titlebarFocused = true;
+            _glfwInvalidateTitlebarWin32(window);
             _glfwInputWindowFocus(window, true);
             return 0;
 
         case WM_KILLFOCUS:
+            window->win32.titlebarFocused = false;
+            window->win32.titlebarHoverItem = WIN32_TB_HIT_NONE;
+            _glfwInvalidateTitlebarWin32(window);
             _glfwInputWindowFocus(window, false);
             return 0;
 
@@ -350,8 +819,6 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
         case WM_SIZE: {
             const bool iconified = (wParam == SIZE_MINIMIZED);
             const bool maximized = (wParam == SIZE_MAXIMIZED);
-            const int width = LOWORD(lParam);
-            const int height = HIWORD(lParam);
 
             if (window->win32.iconified != iconified) {
                 window->win32.iconified = iconified;
@@ -361,11 +828,8 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
                 window->win32.maximized = maximized;
                 _glfwInputWindowMaximize(window, maximized);
             }
-            if (width != window->win32.width || height != window->win32.height) {
-                window->win32.width = width;
-                window->win32.height = height;
-                _glfwInputFramebufferSize(window, width, height);
-                _glfwInputWindowSize(window, width, height);
+            if (!iconified) {
+                updateSurfaceLayoutWin32(window);
             }
             return 0;
         }
@@ -398,6 +862,11 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             BeginPaint(hWnd, &ps);
+            if (win32HasCustomTitlebar(window)) {
+                RECT client = {0};
+                GetClientRect(hWnd, &client);
+                paintTitlebarWin32(window, ps.hdc, client.right - client.left);
+            }
             EndPaint(hWnd, &ps);
             _glfwInputWindowDamage(window);
             return 0;
@@ -408,6 +877,14 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
 
         case WM_SETCURSOR:
             if (LOWORD(lParam) == HTCLIENT) {
+                int tbH = win32TitlebarHeight(window);
+                if (tbH > 0) {
+                    POINT pt = {0};
+                    if (GetCursorPos(&pt) && ScreenToClient(hWnd, &pt) && pt.y < tbH) {
+                        SetCursor(LoadCursorW(NULL, IDC_ARROW));
+                        return TRUE;
+                    }
+                }
                 if (window->cursorMode == GLFW_CURSOR_HIDDEN) {
                     SetCursor(NULL);
                 } else if (window->cursor && window->cursor->win32.handle) {
@@ -422,20 +899,42 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
         case WM_MOUSEMOVE: {
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
+            const int tbH = win32TitlebarHeight(window);
             if (!window->win32.cursorTracked) {
                 TRACKMOUSEEVENT tme = {.cbSize = sizeof(tme), .dwFlags = TME_LEAVE, .hwndTrack = hWnd};
                 TrackMouseEvent(&tme);
                 window->win32.cursorTracked = true;
-                _glfwInputCursorEnter(window, true);
+                if (y >= tbH) _glfwInputCursorEnter(window, true);
             }
+            if (tbH > 0 && y < tbH) {
+                RECT client = {0};
+                GetClientRect(hWnd, &client);
+                Win32TitlebarLayout lay;
+                computeTitlebarLayoutWin32(window, client.right - client.left, &lay);
+                int hit = hitTestTitlebarItemWin32(&lay, x, y);
+                if (hit != window->win32.titlebarHoverItem) {
+                    window->win32.titlebarHoverItem = hit;
+                    _glfwInvalidateTitlebarWin32(window);
+                }
+                return 0;
+            }
+            if (window->win32.titlebarHoverItem != WIN32_TB_HIT_NONE) {
+                window->win32.titlebarHoverItem = WIN32_TB_HIT_NONE;
+                _glfwInvalidateTitlebarWin32(window);
+            }
+            int sy = y - tbH;
             window->win32.lastCursorPosX = x;
-            window->win32.lastCursorPosY = y;
-            _glfwInputCursorPos(window, (double)x, (double)y, monotonic());
+            window->win32.lastCursorPosY = sy;
+            _glfwInputCursorPos(window, (double)x, (double)sy, monotonic());
             return 0;
         }
 
         case WM_MOUSELEAVE:
             window->win32.cursorTracked = false;
+            if (window->win32.titlebarHoverItem != WIN32_TB_HIT_NONE) {
+                window->win32.titlebarHoverItem = WIN32_TB_HIT_NONE;
+                _glfwInvalidateTitlebarWin32(window);
+            }
             _glfwInputCursorEnter(window, false);
             return 0;
 
@@ -447,6 +946,37 @@ _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
         case WM_RBUTTONUP:
         case WM_MBUTTONUP:
         case WM_XBUTTONUP: {
+            const int mx = GET_X_LPARAM(lParam);
+            const int my = GET_Y_LPARAM(lParam);
+            const int tbH = win32TitlebarHeight(window);
+            if (tbH > 0 && my < tbH) {
+                if (uMsg == WM_LBUTTONDOWN) {
+                    RECT client = {0};
+                    GetClientRect(hWnd, &client);
+                    Win32TitlebarLayout lay;
+                    computeTitlebarLayoutWin32(window, client.right - client.left, &lay);
+                    int hit = hitTestTitlebarItemWin32(&lay, mx, my);
+                    if (hit >= 0 && hit < WIN32_TB_MENU_COUNT) {
+                        openTitlebarMenuWin32(window, hit);
+                    } else if (hit == WIN32_TB_HIT_MIN) {
+                        ShowWindow(hWnd, SW_MINIMIZE);
+                    } else if (hit == WIN32_TB_HIT_MAX) {
+                        ShowWindow(hWnd, IsZoomed(hWnd) ? SW_RESTORE : SW_MAXIMIZE);
+                    } else if (hit == WIN32_TB_HIT_CLOSE) {
+                        PostMessageW(hWnd, WM_CLOSE, 0, 0);
+                    } else if (hit == WIN32_TB_HIT_ICON) {
+                        HMENU sysMenu = GetSystemMenu(hWnd, FALSE);
+                        if (sysMenu) {
+                            POINT pt = {0, tbH};
+                            ClientToScreen(hWnd, &pt);
+                            UINT cmd = TrackPopupMenuEx(sysMenu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, hWnd, NULL);
+                            if (cmd) PostMessageW(hWnd, WM_SYSCOMMAND, cmd, 0);
+                        }
+                    }
+                }
+                return 0;
+            }
+
             int button, action;
             if (uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP) button = GLFW_MOUSE_BUTTON_LEFT;
             else if (uMsg == WM_RBUTTONDOWN || uMsg == WM_RBUTTONUP) button = GLFW_MOUSE_BUTTON_RIGHT;
@@ -595,12 +1125,40 @@ _glfwPlatformCreateWindow(
 
     window->win32.transparent = fbconfig ? fbconfig->transparent : false;
     window->win32.scaleToMonitor = wndconfig->scaleToMonitor;
+    window->win32.titlebarHoverItem = WIN32_TB_HIT_NONE;
+    window->win32.titlebarActiveMenu = WIN32_TB_HIT_NONE;
+    window->win32.titlebarFocused = wndconfig->focused;
     _glfwGetWindowContentScaleWin32(window->win32.handle, &window->win32.xscale, &window->win32.yscale);
+
+    // Enable Windows 11 rounded corners + thin top DWM shadow for custom titlebar
+    if (win32HasCustomTitlebar(window)) {
+        DWORD cornerPref = DWMWCP_ROUND;
+        DwmSetWindowAttribute(window->win32.handle, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref));
+        MARGINS margins = {0, 0, 1, 0};
+        DwmExtendFrameIntoClientArea(window->win32.handle, &margins);
+        SetWindowPos(
+            window->win32.handle, NULL, 0, 0, 0, 0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 
     RECT client = {0};
     GetClientRect(window->win32.handle, &client);
-    window->win32.width = client.right - client.left;
-    window->win32.height = client.bottom - client.top;
+    int tbH = win32TitlebarHeight(window);
+    int surfW = (client.right - client.left) > 0 ? (client.right - client.left) : 1;
+    int surfH = (client.bottom - client.top - tbH) > 0 ? (client.bottom - client.top - tbH) : 1;
+    window->win32.width = surfW;
+    window->win32.height = surfH;
+
+    window->win32.surfaceHandle = CreateWindowExW(
+        0,
+        KITTY_SURFACE_CLASS_NAME,
+        L"",
+        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+        0, tbH, surfW, surfH,
+        window->win32.handle,
+        NULL,
+        _glfw.win32.instance,
+        NULL);
 
     // Apply Windows 11 dark titlebar matching current system color scheme
     _glfwApplyWindowDarkModeWin32(window->win32.handle, _glfwIsSystemDarkModeWin32());
@@ -623,6 +1181,7 @@ _glfwPlatformDestroyWindow(_GLFWwindow *window) {
     window->win32.dropUriList = NULL;
     window->win32.dropUriListLen = 0;
     window->win32.dropUriListOffset = 0;
+    window->win32.surfaceHandle = NULL;
     if (window->win32.handle) {
         RemovePropW(window->win32.handle, L"GLFW");
         DestroyWindow(window->win32.handle);
@@ -644,6 +1203,7 @@ _glfwPlatformSetWindowTitle(_GLFWwindow *window, const char *title) {
     if (wideTitle) {
         SetWindowTextW(window->win32.handle, wideTitle);
         free(wideTitle);
+        _glfwInvalidateTitlebarWin32(window);
     }
 }
 
@@ -734,6 +1294,7 @@ _glfwPlatformSetWindowIcon(_GLFWwindow *window, int count, const GLFWimage *imag
     if (window->win32.smallIcon) DestroyIcon(window->win32.smallIcon);
     window->win32.bigIcon = bigIcon;
     window->win32.smallIcon = smallIcon;
+    _glfwInvalidateTitlebarWin32(window);
 }
 
 bool
@@ -771,20 +1332,33 @@ void
 _glfwPlatformGetWindowSize(_GLFWwindow *window, int *width, int *height) {
     RECT area = {0};
     GetClientRect(window->win32.handle, &area);
-    if (width) *width = area.right - area.left;
-    if (height) *height = area.bottom - area.top;
+    int tbH = win32TitlebarHeight(window);
+    int w = area.right - area.left;
+    int h = (area.bottom - area.top) - tbH;
+    if (width) *width = w > 0 ? w : 1;
+    if (height) *height = h > 0 ? h : 1;
 }
 
 void
 _glfwPlatformSetWindowSize(_GLFWwindow *window, int width, int height) {
-    RECT rect = {0, 0, width, height};
-    DWORD style = (DWORD)GetWindowLongW(window->win32.handle, GWL_STYLE);
-    DWORD exStyle = (DWORD)GetWindowLongW(window->win32.handle, GWL_EXSTYLE);
-    UINT dpi = GetDpiForWindow(window->win32.handle);
-    AdjustWindowRectExForDpi(&rect, style, FALSE, exStyle, dpi ? dpi : 96);
+    UINT dpi = win32WindowDpi(window->win32.handle);
+    int outerW, outerH;
+    if (win32HasCustomTitlebar(window)) {
+        int fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        int fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        outerW = width + 2 * fx;
+        outerH = height + win32TitlebarHeight(window) + fy;
+    } else {
+        RECT rect = {0, 0, width, height};
+        DWORD style = (DWORD)GetWindowLongW(window->win32.handle, GWL_STYLE);
+        DWORD exStyle = (DWORD)GetWindowLongW(window->win32.handle, GWL_EXSTYLE);
+        AdjustWindowRectExForDpi(&rect, style, FALSE, exStyle, dpi);
+        outerW = rect.right - rect.left;
+        outerH = rect.bottom - rect.top;
+    }
     SetWindowPos(
         window->win32.handle, HWND_TOP, 0, 0,
-        rect.right - rect.left, rect.bottom - rect.top,
+        outerW, outerH,
         SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOZORDER);
 }
 
@@ -942,6 +1516,7 @@ _glfwPlatformToggleFullscreen(_GLFWwindow *window, unsigned int flags) {
         GetWindowPlacement(hwnd, &window->win32.savedPlacement);
         MONITORINFO mi = {.cbSize = sizeof(mi)};
         if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+            window->win32.fullscreen = true;
             SetWindowLongW(hwnd, GWL_STYLE, (LONG)(window->win32.savedStyle & ~(WS_CAPTION | WS_THICKFRAME)));
             SetWindowLongW(hwnd, GWL_EXSTYLE, (LONG)(window->win32.savedExStyle & ~(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)));
             SetWindowPos(
@@ -950,14 +1525,15 @@ _glfwPlatformToggleFullscreen(_GLFWwindow *window, unsigned int flags) {
                 mi.rcMonitor.right - mi.rcMonitor.left,
                 mi.rcMonitor.bottom - mi.rcMonitor.top,
                 SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-            window->win32.fullscreen = true;
+            updateSurfaceLayoutWin32(window);
         }
     } else {
+        window->win32.fullscreen = false;
         SetWindowLongW(hwnd, GWL_STYLE, (LONG)window->win32.savedStyle);
         SetWindowLongW(hwnd, GWL_EXSTYLE, (LONG)window->win32.savedExStyle);
         SetWindowPlacement(hwnd, &window->win32.savedPlacement);
         SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-        window->win32.fullscreen = false;
+        updateSurfaceLayoutWin32(window);
     }
     return window->win32.fullscreen;
 }
@@ -997,7 +1573,8 @@ int
 _glfwPlatformWindowHovered(_GLFWwindow *window) {
     POINT pos;
     if (!GetCursorPos(&pos)) return false;
-    return WindowFromPoint(pos) == window->win32.handle;
+    HWND h = WindowFromPoint(pos);
+    return h == window->win32.handle || (window->win32.surfaceHandle && h == window->win32.surfaceHandle);
 }
 
 int
@@ -1031,6 +1608,7 @@ _glfwPlatformSetWindowDecorated(_GLFWwindow *window, bool enabled) {
     window->decorated = enabled;
     SetWindowLongW(window->win32.handle, GWL_STYLE, (LONG)getWindowStyle(window));
     SetWindowPos(window->win32.handle, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    updateSurfaceLayoutWin32(window);
 }
 
 void
@@ -1130,13 +1708,15 @@ void
 _glfwPlatformGetCursorPos(_GLFWwindow *window, double *xpos, double *ypos) {
     POINT pos = {0, 0};
     if (GetCursorPos(&pos)) ScreenToClient(window->win32.handle, &pos);
+    int tbH = win32TitlebarHeight(window);
     if (xpos) *xpos = (double)pos.x;
-    if (ypos) *ypos = (double)pos.y;
+    if (ypos) *ypos = (double)(pos.y - tbH);
 }
 
 void
 _glfwPlatformSetCursorPos(_GLFWwindow *window, double xpos, double ypos) {
-    POINT pos = {(LONG)xpos, (LONG)ypos};
+    int tbH = win32TitlebarHeight(window);
+    POINT pos = {(LONG)xpos, (LONG)ypos + tbH};
     ClientToScreen(window->win32.handle, &pos);
     SetCursorPos(pos.x, pos.y);
 }

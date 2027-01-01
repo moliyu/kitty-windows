@@ -611,8 +611,17 @@ load_glfw(const char* path) {
     *(void **) (&glfwGetWin32Window_impl) = dlsym(handle, "glfwGetWin32Window");
     if (glfwGetWin32Window_impl == NULL) dlerror(); // clear error indicator
 
+    *(void **) (&glfwGetWin32SurfaceWindow_impl) = dlsym(handle, "glfwGetWin32SurfaceWindow");
+    if (glfwGetWin32SurfaceWindow_impl == NULL) dlerror(); // clear error indicator
+
     *(void **) (&glfwGetWin32Instance_impl) = dlsym(handle, "glfwGetWin32Instance");
     if (glfwGetWin32Instance_impl == NULL) dlerror(); // clear error indicator
+
+    *(void **) (&glfwSetWin32TitlebarColor_impl) = dlsym(handle, "glfwSetWin32TitlebarColor");
+    if (glfwSetWin32TitlebarColor_impl == NULL) dlerror(); // clear error indicator
+
+    *(void **) (&glfwSetWin32MenuActionCallback_impl) = dlsym(handle, "glfwSetWin32MenuActionCallback");
+    if (glfwSetWin32MenuActionCallback_impl == NULL) dlerror(); // clear error indicator
 
     return NULL;
 }

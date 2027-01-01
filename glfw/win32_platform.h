@@ -36,6 +36,12 @@
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
 #ifndef DWMWA_SYSTEMBACKDROP_TYPE
 #define DWMWA_SYSTEMBACKDROP_TYPE 38
 #endif
@@ -88,6 +94,7 @@ typedef struct _GLFWtimerWin32 {
 
 typedef struct _GLFWwindowWin32 {
     HWND handle;
+    HWND surfaceHandle;
     HICON bigIcon;
     HICON smallIcon;
 
@@ -99,6 +106,14 @@ typedef struct _GLFWwindowWin32 {
     bool scaleToMonitor;
     bool fullscreen;
     bool liveResize;
+
+    uint32_t titlebarColor;
+    bool titlebarDark;
+    bool titlebarColorSet;
+    bool titlebarFocused;
+    int titlebarHoverItem;
+    int titlebarActiveMenu;
+    void (*menuActionCallback)(GLFWwindow *, const char *);
 
     int width, height;
     float xscale, yscale;
@@ -116,6 +131,7 @@ typedef struct _GLFWwindowWin32 {
 typedef struct _GLFWlibraryWin32 {
     HINSTANCE instance;
     ATOM windowClassAtom;
+    ATOM surfaceClassAtom;
     HWND helperWindowHandle;
     DWORD mainThreadId;
     bool keepGoing;
@@ -150,5 +166,8 @@ void _glfwPollMonitorsWin32(void);
 void _glfwGetMonitorContentScaleWin32(HMONITOR handle, float *xscale, float *yscale);
 void _glfwGetWindowContentScaleWin32(HWND hwnd, float *xscale, float *yscale);
 LRESULT CALLBACK _glfwWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK _glfwSurfaceWindowProcWin32(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void _glfwApplyWindowDarkModeWin32(HWND hwnd, bool dark);
+void _glfwSetAppDarkModeMenusWin32(bool dark);
 bool _glfwIsSystemDarkModeWin32(void);
+void _glfwInvalidateTitlebarWin32(_GLFWwindow *window);
