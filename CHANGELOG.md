@@ -8,6 +8,16 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.17] - 2027-01-01
+
+### Added
+- **Windows 11 integrated title-bar menu (VS Code / Windows Terminal style)**: Implemented a DPI-aware custom title bar in `glfw/win32_window.c` paired with a dedicated child Vulkan surface HWND (`KittyGLFWSurfaceClass`) and `kitty/glfw.c` action wiring (`File`, `Edit`, `View`, `Window`, `Help` menus with native Windows 11 dark-mode dropdowns, app icon, centered window title, Fluent Icons caption buttons, rounded corners, Aero Snap, and automatic hiding in fullscreen or `hide_window_decorations yes`).
+
+### Fixed
+- **High-DPI titlebar scaling**: Used `SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ...)` for the system menu font, corrected GDI point-to-pixel conversion (`dpi / 72`), and re-laid out the titlebar and Vulkan surface on `WM_DPICHANGED`.
+
+---
+
 ## [v0.51.1.16] - 2027-01-01
 
 ### Fixed

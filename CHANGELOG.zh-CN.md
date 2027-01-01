@@ -8,6 +8,16 @@
 
 ---
 
+## [v0.51.1.17] - 2027-01-01
+
+### 新增
+- **Windows 11 标题栏内嵌菜单（VS Code / Windows Terminal 风格）**：在 `glfw/win32_window.c` 与 `kitty/glfw.c` 中实现高分屏自适应 34dp 紧凑自定义标题栏与独立子窗口 Vulkan surface（`KittyGLFWSurfaceClass`），内嵌 `File` / `Edit` / `View` / `Window` / `Help` 五组原生暗色下拉菜单（覆盖新建窗口/标签/分屏、编辑与重载配置、复制粘贴、滚动历史、字号缩放、全屏与布局切换等），自动跟随 kitty 背景色与系统 DPI，保留圆角、阴影、拖动、Aero Snap 与 Fluent Icons 窗口控制按钮（全屏或 `hide_window_decorations yes` 时自动隐藏）。
+
+### 修复
+- **高分屏标题栏缩放**：使用 `SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ...)` 获取系统原生菜单字体，修正 GDI 点数换算（`dpi / 72`），并在 `WM_DPICHANGED` 跨屏切换缩放比时即时重排标题栏与终端视图。
+
+---
+
 ## [v0.51.1.16] - 2027-01-01
 
 ### 修复
