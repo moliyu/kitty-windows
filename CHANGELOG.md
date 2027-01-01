@@ -8,6 +8,13 @@ Versioning follows `v<upstream-kitty-version>.<windows-release>` (e.g., `v0.51.1
 
 ---
 
+## [v0.51.1.16] - 2027-01-01
+
+### Fixed
+- **Missing kitty icon in File Explorer, Task Manager, and third-party taskbars (e.g. Smooth-U)**: Embedded a multi-resolution `kitty.ico` (256×256 + 128×128) directly into `kitty.exe`'s PE resource table via `windres` in `setup.py`, loaded the embedded icon for `WNDCLASSEXW` (`hIcon` / `hIconSm`) in `glfw/win32_init.c`, and updated `kitty/windows/bundle.py` to generate the same multi-resolution `kitty.ico` for shortcuts and the installer.
+
+---
+
 ## [v0.51.1.15] - 2026-12-15
 
 ### Fixed

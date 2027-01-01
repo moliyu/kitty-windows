@@ -8,6 +8,13 @@
 
 ---
 
+## [v0.51.1.16] - 2027-01-01
+
+### 修复
+- **修复资源管理器、任务管理器及第三方任务栏（如 Smooth-U）中 kitty 图标不显示**：在 `setup.py` 构建 `kitty.exe` 时通过 `windres` 将多分辨率 `kitty.ico`（256×256 + 128×128）嵌入 PE 图标资源表（资源 ID `1`），在 `glfw/win32_init.c` 注册 `KittyGLFWWindowClass` 时通过 `LoadImageW` 设置 `wc.hIcon` 与 `wc.hIconSm`，并同步更新 `kitty/windows/bundle.py` 生成多分辨率 `kitty.ico`。
+
+---
+
 ## [v0.51.1.15] - 2026-12-15
 
 ### 修复
